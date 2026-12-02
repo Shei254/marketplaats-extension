@@ -1276,7 +1276,7 @@ describe("the saved position", () => {
     });
     await click("Volgende ›");
 
-    expect(text()).toContain("Deze pagina kon niet worden geladen. kapot");
+    expect(text()).toContain("Deze pagina kon niet worden geladen. Er ging iets mis. Probeer het opnieuw.");
     expect(text()).toContain("Pagina 3 rij 0");
     expect(worker.savePosition).not.toHaveBeenCalled();
   });

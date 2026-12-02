@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ApiRequestError, NoMarktplaatsTabError } from "../adapters/relay-marktplaats-client";
-import { NotAuthenticatedError, SpikePendingError } from "../domain/marktplaats-client";
+import { DraftUnusableError, NotAuthenticatedError, SpikePendingError } from "../domain/marktplaats-client";
 import type { ListingSummary } from "../domain/types";
 import { describeAdsFailure, describePrice, formatEuro } from "./ads";
 import { AdList } from "./AdList";
@@ -92,15 +92,31 @@ describe("when they could not be fetched", () => {
     );
   });
 
-  it("names the status when Marktplaats heeft het verzoek geweigerd", () => {
-    expect(describeAdsFailure(new ApiRequestError("listMyAds", 403, ""))).toBe(
-      "Marktplaats heeft het verzoek geweigerd (HTTP 403).",
+  it("never shows the seller an HTTP status when Marktplaats turns a request down", () => {
+    const said = describeAdsFailure(new ApiRequestError("createAd", 400, "{\"error\":\"bad\"}"));
+    expect(said).toBe(
+      "Marktplaats nam het niet aan. Probeer het later nog eens; blijft het misgaan, laat het ons dan weten.",
+    );
+    expect(said).not.toMatch(/HTTP|400|error/);
+  });
+
+  it("calls a 5xx or a 429 a passing storing", () => {
+    for (const status of [500, 503, 429]) {
+      expect(describeAdsFailure(new ApiRequestError("createAd", status, ""))).toBe(
+        "Marktplaats had even een storing. Probeer het zo opnieuw.",
+      );
+    }
+  });
+
+  it("keeps a draft the form cannot take in the seller's words", () => {
+    expect(describeAdsFailure(new DraftUnusableError("attributes missing"))).toBe(
+      "Deze advertentie kan de extensie nog niet herplaatsen.",
     );
   });
 
-  it("still says something for an error nobody typed", () => {
-    expect(describeAdsFailure(new Error("boom"))).toBe("boom");
-    expect(describeAdsFailure("boom")).toBe("boom");
+  it("says something plain for an error nobody typed, and not its message", () => {
+    expect(describeAdsFailure(new Error("boom"))).toBe("Er ging iets mis. Probeer het opnieuw.");
+    expect(describeAdsFailure("boom")).toBe("Er ging iets mis. Probeer het opnieuw.");
   });
 });
 

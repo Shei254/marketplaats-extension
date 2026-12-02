@@ -6,6 +6,7 @@ import {
 import {
   AdNotFoundError,
   CreateNotConfirmedError,
+  DraftUnusableError,
   NotAuthenticatedError,
   SpikePendingError,
 } from "../domain/marktplaats-client";
@@ -90,10 +91,22 @@ export function describeAdsFailure(error: unknown): string {
     // for the person live-testing (docs/live-testing.md).
     return error.message;
   }
-  if (error instanceof ApiRequestError) {
-    return t("failure.refused", { status: error.status });
+  if (error instanceof DraftUnusableError) {
+    return t("failure.draftUnusable");
   }
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof ApiRequestError) {
+    // The status and body are for us, and the console already has them; the
+    // seller gets what they can do about it. A 5xx or 429 passes on its own.
+    return error.status >= 500 || error.status === 429
+      ? t("failure.marktplaatsTrouble")
+      : t("failure.refused");
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return t("notice.why.timeout");
+  }
+  // Whatever else arrives is a message written for a developer, if it was
+  // written at all, so the seller never reads it.
+  return t("failure.unknown");
 }
 
 /**

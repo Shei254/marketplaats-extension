@@ -75,7 +75,7 @@ export function buildCreateForm(
         (draft.shippingInformation?.augmentedLabels ?? []).forEach((label) => {
             if (label.carrierId == null) {
                 form.append("shippingMethod", "diy");
-                form.append("othersPrice", label.labels?.[0]?.price || "");
+                form.append("othersPrice", formAmount(label.labels?.[0]?.price));
             }
         });
     }
@@ -173,4 +173,17 @@ export function buildCreateForm(
     form.append("signature", formAttributes.signature);
 
     return form;
+}
+
+/**
+ * A price label as the capture carries it — `"€ 20,00"`, written for reading —
+ * as the bare Dutch amount the create form's `othersPrice` field takes: `"20,00"`.
+ * The form draws its `€` beside the field and refuses one inside it (a 400,
+ * seen 2026-11-17). The label is already Dutch, so `.` groups thousands and `,`
+ * marks the cents. Anything that is not a number goes out empty, as it did before.
+ */
+export function formAmount(label: string | undefined): string {
+    const amount = Number((label ?? "").replace(/[^\d,]/g, "").replace(",", "."));
+    if (!label || !/\d/.test(label) || !Number.isFinite(amount)) return "";
+    return amount.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

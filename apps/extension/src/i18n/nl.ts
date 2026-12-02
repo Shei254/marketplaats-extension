@@ -164,7 +164,10 @@ export const nl = {
       "Marktplaats vraagt geld om deze advertentie opnieuw te plaatsen, en de extensie betaalt nooit voor je.",
     createNotConfirmed: "Marktplaats bevestigde niet dat de nieuwe advertentie geplaatst is.",
     adGone: "Marktplaats heeft deze advertentie niet meer.",
-    refused: "Marktplaats heeft het verzoek geweigerd (HTTP {{status}}).",
+    refused: "Marktplaats nam het niet aan. Probeer het later nog eens; blijft het misgaan, laat het ons dan weten.",
+    marktplaatsTrouble: "Marktplaats had even een storing. Probeer het zo opnieuw.",
+    draftUnusable: "Deze advertentie kan de extensie nog niet herplaatsen.",
+    unknown: "Er ging iets mis. Probeer het opnieuw.",
   },
   pendingRow: {
     puttingBack: "Wordt teruggezet…",

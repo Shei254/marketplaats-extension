@@ -369,6 +369,106 @@ class StripeSubscriptionMirrorTest {
 		assertThat(planOf(buyer)).containsEntry("tier", "free").containsEntry("stripe_customer_id", null);
 	}
 
+	// --- the Stripe dashboard as an operator's door (T98, ADR-0044) -------------------------------------
+
+	/**
+	 * An operator moves a subscriber by creating the new subscription and then cancelling the old one. The
+	 * customer is billed twice in between, and the old one's ending is about a subscription this row no longer
+	 * holds, so it must not drop them to the default tier while the new one charges them.
+	 */
+	@Test
+	void anOldSubscriptionEndingAfterANewOneStartedLeavesThemOnTheNewOne() {
+		Account buyer = whoJustSignedIn();
+		Sub old = subscriptionOf(buyer);
+		this.stripe.delivered(started(old));
+		Sub made = old.called("sub_made_in_the_dashboard").untagged().forThePrice(POWER_PRICE)
+				.startedAt(ANY_TIME.plusSeconds(60));
+		this.stripe.delivered(started(made, ANY_TIME.plusSeconds(60)));
+
+		this.stripe.delivered(ended(old.as("canceled"), ANY_TIME.plusSeconds(120)));
+
+		assertThat(planOf(buyer)).containsEntry("tier", "power")
+				.containsEntry("stripe_subscription_id", "sub_made_in_the_dashboard");
+	}
+
+	/** And the other way round: the old one cancelled first, the new one made after. */
+	@Test
+	void andAnOldOneEndingBeforeTheNewOneStartsLandsThemOnTheNewOneToo() {
+		Account buyer = whoJustSignedIn();
+		Sub old = subscriptionOf(buyer);
+		this.stripe.delivered(started(old));
+		this.stripe.delivered(ended(old.as("canceled"), ANY_TIME.plusSeconds(60)));
+
+		this.stripe.delivered(started(old.called("sub_made_in_the_dashboard").untagged().forThePrice(POWER_PRICE)
+				.startedAt(ANY_TIME.plusSeconds(60)),
+				ANY_TIME.plusSeconds(120)));
+
+		assertThat(planOf(buyer)).containsEntry("tier", "power")
+				.containsEntry("stripe_subscription_id", "sub_made_in_the_dashboard");
+	}
+
+	/**
+	 * Cancelling the old one at its period's end is an update to it, not its ending, and it arrives after the
+	 * new one started. It must not put the subscriber back on the old one: that ends at the period's end and
+	 * would then drop them to the default tier while the new one still charges them.
+	 */
+	@Test
+	void anOldSubscriptionSetToCancelAfterANewOneStartedLeavesThemOnTheNewOne() {
+		Account buyer = whoJustSignedIn();
+		Sub old = subscriptionOf(buyer);
+		this.stripe.delivered(started(old));
+		Sub made = old.called("sub_made_in_the_dashboard").untagged().forThePrice(POWER_PRICE)
+				.startedAt(ANY_TIME.plusSeconds(60));
+		this.stripe.delivered(started(made, ANY_TIME.plusSeconds(60)));
+
+		this.stripe.delivered(changed(old, ANY_TIME.plusSeconds(120)));
+		this.stripe.delivered(ended(old.as("canceled"), ANY_TIME.plusSeconds(180)));
+
+		assertThat(planOf(buyer)).containsEntry("tier", "power")
+				.containsEntry("stripe_subscription_id", "sub_made_in_the_dashboard");
+	}
+
+	/**
+	 * Somebody who never checked out, given a plan by an operator in the Stripe dashboard: a new Stripe
+	 * customer, and the account named by the Keycloak user ID the operator copied from the console.
+	 */
+	@Test
+	void aSubscriptionTaggedWithTheKeycloakUserIdFindsTheAccount() {
+		Account given = whoJustSignedIn();
+		Sub comp = subscriptionOf(given).untagged().forTheSubject(given.subject()).asCustomer("cus_made_by_hand");
+
+		this.stripe.delivered(started(comp));
+
+		assertThat(planOf(given)).containsEntry("tier", "pro").containsEntry("stripe_customer_id", "cus_made_by_hand");
+	}
+
+	/** Checkout's own tag stays authoritative where an operator's names somebody else. */
+	@Test
+	void ourOwnTagWinsOverAKeycloakUserIdNamingSomebodyElse() {
+		Account buyer = whoJustSignedIn();
+		Account somebodyElse = whoJustSignedIn();
+
+		this.stripe.delivered(started(subscriptionOf(buyer).forTheSubject(somebodyElse.subject())));
+
+		assertThat(planOf(buyer)).containsEntry("tier", "pro");
+		assertThat(planOf(somebodyElse)).containsEntry("tier", "free");
+	}
+
+	/**
+	 * A Keycloak user ID nobody here has signed in as moves nobody: the person signs in first and the operator
+	 * saves the subscription again (ADR-0044). Still a 200, since no retry would change it.
+	 */
+	@Test
+	void aKeycloakUserIdNobodyHasSignedInAsChangesNothing() {
+		Account bystander = whoJustSignedIn();
+		Sub comp = subscriptionOf(bystander).untagged().forTheSubject(UUID.randomUUID().toString())
+				.asCustomer("cus_made_by_hand");
+
+		assertThat(this.stripe.delivered(started(comp)).statusCode()).isEqualTo(200);
+
+		assertThat(planOf(bystander)).containsEntry("tier", "free").containsEntry("stripe_customer_id", null);
+	}
+
 	// --- repetition and order ---------------------------------------------------------------------------
 
 	/**
@@ -927,9 +1027,16 @@ class StripeSubscriptionMirrorTest {
 		object.put("id", subscription.id());
 		object.put("object", "subscription");
 		object.put("customer", subscription.customer());
+		object.put("created", subscription.created().getEpochSecond());
 		object.put("status", subscription.status());
-		object.put("metadata", subscription.account() == null ? Map.of()
-				: Map.of("app_user_id", subscription.account().toString()));
+		Map<String, Object> metadata = new LinkedHashMap<>();
+		if (subscription.account() != null) {
+			metadata.put("app_user_id", subscription.account().toString());
+		}
+		if (subscription.subject() != null) {
+			metadata.put("idp_subject", subscription.subject());
+		}
+		object.put("metadata", metadata);
 		return object;
 	}
 
@@ -939,26 +1046,26 @@ class StripeSubscriptionMirrorTest {
 	 * fields that are not.
 	 */
 	private record Sub(String id, String customer, UUID account, String status, String price, Instant periodStart,
-			Instant periodEnd) {
+			Instant periodEnd, Instant created, String subject) {
 
 		Sub as(String status) {
 			return new Sub(this.id, this.customer, this.account, status, this.price, this.periodStart,
-					this.periodEnd);
+					this.periodEnd, this.created, this.subject);
 		}
 
 		Sub called(String id) {
 			return new Sub(id, this.customer, this.account, this.status, this.price, this.periodStart,
-					this.periodEnd);
+					this.periodEnd, this.created, this.subject);
 		}
 
 		Sub asCustomer(String customer) {
 			return new Sub(this.id, customer, this.account, this.status, this.price, this.periodStart,
-					this.periodEnd);
+					this.periodEnd, this.created, this.subject);
 		}
 
 		Sub forTheAccount(UUID account) {
 			return new Sub(this.id, this.customer, account, this.status, this.price, this.periodStart,
-					this.periodEnd);
+					this.periodEnd, this.created, this.subject);
 		}
 
 		/** Stripe's own metadata gone, which is every subscription not created by our Checkout. */
@@ -968,13 +1075,25 @@ class StripeSubscriptionMirrorTest {
 
 		Sub forThePrice(String price) {
 			return new Sub(this.id, this.customer, this.account, this.status, price, this.periodStart,
-					this.periodEnd);
+					this.periodEnd, this.created, this.subject);
 		}
 
 		Sub forThePeriod(Instant start, Instant end) {
-			return new Sub(this.id, this.customer, this.account, this.status, this.price, start, end);
+			return new Sub(this.id, this.customer, this.account, this.status, this.price, start, end, this.created, this.subject);
 		}
 
+
+		/** When Stripe created it, which tells a customer's newer subscription from their older (T98). */
+		Sub startedAt(Instant created) {
+			return new Sub(this.id, this.customer, this.account, this.status, this.price, this.periodStart,
+					this.periodEnd, created, this.subject);
+		}
+
+		/** Tagged by hand in the Stripe dashboard with the account's Keycloak user ID (T98, ADR-0044). */
+		Sub forTheSubject(String subject) {
+			return new Sub(this.id, this.customer, this.account, this.status, this.price, this.periodStart,
+					this.periodEnd, this.created, subject);
+		}
 	}
 
 	// --- the accounts, and what they are shown ----------------------------------------------------------
@@ -989,7 +1108,7 @@ class StripeSubscriptionMirrorTest {
 		String token = IDP.token(claims -> claims.subject(subject));
 		assertThat(displayStateOf(token).statusCode()).isEqualTo(200);
 		return new Account(this.db.queryForObject("select id from app_user where idp_subject = ?", UUID.class,
-				subject), token);
+				subject), token, subject);
 	}
 
 	/**
@@ -1002,7 +1121,7 @@ class StripeSubscriptionMirrorTest {
 	 */
 	private static Sub subscriptionOf(Account buyer) {
 		return new Sub("sub_" + buyer.id(), "cus_" + buyer.id(), buyer.id(), "active", PRO_PRICE, ANY_TIME,
-				ANY_TIME.plus(30, ChronoUnit.DAYS));
+				ANY_TIME.plus(30, ChronoUnit.DAYS), ANY_TIME, null);
 	}
 
 	private HttpResponse<String> displayStateOf(String token) {
@@ -1051,7 +1170,7 @@ class StripeSubscriptionMirrorTest {
 	}
 
 	/** An account of this suite's, and the token it calls with. */
-	private record Account(UUID id, String token) {
+	private record Account(UUID id, String token, String subject) {
 	}
 
 	@Autowired

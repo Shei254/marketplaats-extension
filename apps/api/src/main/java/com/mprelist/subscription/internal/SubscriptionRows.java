@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -214,6 +216,11 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 		if (row.get().hasHeardNewer(saidAt)) {
 			return Mirroring.SAID_BEFORE_WHAT_IS_ALREADY_MIRRORED;
 		}
+		if (row.get().holdsANewerOneThan(who)) {
+			// The old one of a customer's two, still sending events after the new one started: cancelling it at
+			// period end is one (T98, ADR-0044). Followed, it would put the subscriber back on the old plan.
+			return Mirroring.NOT_THE_SUBSCRIPTION_IT_HOLDS;
+		}
 		/*
 		 * Read before the write and reported rather than thrown: a Price belonging to no tier is a Stripe
 		 * account holding something we do not sell, which is ADR-0019's ordinary case and not a fault of this
@@ -241,7 +248,7 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 				update subscription
 				   set tier_id = cast(? as uuid), status = ?, period_start = ?, period_end = ?,
 				       stripe_customer_id = ?, stripe_subscription_id = ?, stripe_price_id = ?,
-				       mirrored_through = ?,
+				       stripe_subscription_started = ?, mirrored_through = ?,
 				       -- Arriving at the pending Price is the Scheduled switch taking over (T90), stamped so
 				       -- that a schedule event generated before it cannot bring the switch back.
 				       pending_price_id = case when pending_price_id = ? then null else pending_price_id end,
@@ -253,9 +260,13 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 				 where id = ?
 				""")
 				.params(landing.map(TierId::id).orElse(null), stored(status), period.start(), period.end(),
-						who.customerId(), who.subscriptionId(), stripePriceId, saidAt, stripePriceId, stripePriceId,
+						who.customerId(), who.subscriptionId(), stripePriceId, who.startedAt().orElse(null), saidAt,
+						stripePriceId, stripePriceId,
 						stripePriceId, stripePriceId, saidAt, row.get().id())
 				.update();
+		if (row.get().holdsAnotherThan(who.subscriptionId())) {
+			return Mirroring.MIRRORED_A_SECOND_SUBSCRIPTION;
+		}
 		return tier.isPresent() ? Mirroring.MIRRORED : Mirroring.MIRRORED_ONTO_THE_TIER_THEY_WERE_ALREADY_ON;
 	}
 
@@ -290,12 +301,18 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 		if (row.get().hasHeardNewer(saidAt)) {
 			return Mirroring.SAID_BEFORE_WHAT_IS_ALREADY_MIRRORED;
 		}
+		if (row.get().holdsAnotherThan(who.subscriptionId())) {
+			// An old subscription ending after its customer started a new one, which is how an operator moves
+			// somebody in the Stripe dashboard (T98, ADR-0044): the row follows the new one, and ending it now
+			// would drop a payer to the default tier while they are still being charged.
+			return Mirroring.NOT_THE_SUBSCRIPTION_IT_HOLDS;
+		}
 		QuotaPeriod ours = ourOwnWindowAt(row.get().createdAt(), OffsetDateTime.now(ZoneOffset.UTC));
 		this.db.sql("""
 				update subscription
 				   set tier_id = cast(? as uuid), status = 'active', period_start = ?, period_end = ?,
 				       stripe_customer_id = ?, stripe_subscription_id = null, stripe_price_id = null,
-				       pending_price_id = null, pending_at = null, pending_schedule_id = null,
+				       stripe_subscription_started = null, pending_price_id = null, pending_at = null, pending_schedule_id = null,
 				       mirrored_through = ?
 				 where id = ?
 				""")
@@ -385,22 +402,37 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 	 * than a quota counted in one window and a tier from the other.
 	 */
 	private Optional<Mirrored> theRowBehind(SubscriberOnStripe who) {
-		return this.db.sql("""
-				select id, tier_id, created_at, mirrored_through
-				  from subscription
-				 where app_user_id = :account
-				    or stripe_customer_id = :customer
-				 order by case when app_user_id = :account then 0 else 1 end
-				 limit 1
-				 for update
+		List<Mirrored> named = this.db.sql("""
+				select s.id, s.tier_id, s.created_at, s.mirrored_through, s.stripe_subscription_id,
+				       s.stripe_subscription_started
+				  from subscription s join app_user u on u.id = s.app_user_id
+				 where s.app_user_id = :account
+				    or u.idp_subject = :subject
+				    or s.stripe_customer_id = :customer
+				 order by case when s.app_user_id = :account then 0
+				               when u.idp_subject = :subject then 1
+				               else 2 end
+				 for update of s
 				""")
 				.param("account", who.taggedAccount().orElse(null))
+				.param("subject", who.taggedSubject().orElse(null))
 				.param("customer", who.customerId())
 				.query((values, number) -> new Mirrored(values.getObject("id", UUID.class),
 						tierNamed(values.getObject("tier_id", UUID.class)),
 						utc(values.getObject("created_at", OffsetDateTime.class)),
-						optionalUtc(values.getObject("mirrored_through", OffsetDateTime.class))))
-				.optional();
+						optionalUtc(values.getObject("mirrored_through", OffsetDateTime.class)),
+						values.getString("stripe_subscription_id"),
+						optionalUtc(values.getObject("stripe_subscription_started", OffsetDateTime.class))))
+				.list();
+		if (named.size() > 1) {
+			// Logged here rather than reported, because the event is still applied to the first and the outcome
+			// says what became of that: this line is about two of our own rows claiming one subscription.
+			LOG.warn("Subscription {} of customer {} names more than one account here, by its tags or its "
+					+ "customer, so it was applied to the first of them by app_user_id, then idp_subject, then "
+					+ "customer (ADR-0044). Correct its metadata in the Stripe dashboard.", who.subscriptionId(),
+					who.customerId());
+		}
+		return named.stream().findFirst();
 	}
 
 	/**
@@ -414,7 +446,21 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 	 * ever has been — which is every account that has not paid
 	 */
 	private record Mirrored(UUID id, Optional<TierId> tier, OffsetDateTime createdAt,
-			OffsetDateTime mirroredThrough) {
+			OffsetDateTime mirroredThrough, String subscriptionId, OffsetDateTime subscriptionStarted) {
+
+		/** Whether this row is billed through a subscription other than {@code subscriptionId}; none is not. */
+		boolean holdsAnotherThan(String subscriptionId) {
+			return this.subscriptionId != null && !this.subscriptionId.equals(subscriptionId);
+		}
+
+		/**
+		 * Whether the subscription this row holds was created after the one {@code who} is about. Unknown on
+		 * either side is not newer, which keeps a row mirrored before T98 following events as it did.
+		 */
+		boolean holdsANewerOneThan(SubscriberOnStripe who) {
+			return holdsAnotherThan(who.subscriptionId()) && this.subscriptionStarted != null
+					&& who.startedAt().map(this.subscriptionStarted::isAfter).orElse(false);
+		}
 
 		/**
 		 * Whether this row already reflects something Stripe said after the event now in hand — which makes
@@ -595,5 +641,7 @@ class SubscriptionRows implements Subscriptions, SubscriptionMirror, TierSubscri
 	private final JdbcClient db;
 
 	private final TierCatalog tiers;
+
+	private static final Logger LOG = LoggerFactory.getLogger(SubscriptionRows.class);
 
 }

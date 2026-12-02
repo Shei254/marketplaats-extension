@@ -165,6 +165,14 @@ class MirrorSubscriptions {
 			case SAID_BEFORE_WHAT_IS_ALREADY_MIRRORED -> LOG.debug("A {} event from {} about subscription {} is "
 					+ "older than what is already mirrored there, so it was not applied.", event.type(),
 					event.created(), who.subscriptionId());
+			case NOT_THE_SUBSCRIPTION_IT_HOLDS -> LOG.info("A {} event about subscription {} of customer {} was "
+					+ "not applied: its subscriber is billed through a newer subscription, which the plan follows "
+					+ "(ADR-0044).", event.type(), who.subscriptionId(), who.customerId());
+			// Two live subscriptions billing one customer, which only an operator ends. The plan now follows the
+			// newer one, and the older one's events change nothing from here on.
+			case MIRRORED_A_SECOND_SUBSCRIPTION -> LOG.warn("Customer {} now has a second live subscription, {}, "
+					+ "and the plan follows it. Their earlier one is still billing them: cancel it in the Stripe "
+					+ "dashboard (ADR-0044).", who.customerId(), who.subscriptionId());
 		}
 	}
 

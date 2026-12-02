@@ -161,7 +161,10 @@ export const en = {
     paymentRequired: "Marktplaats asks for money to place this ad again, and the extension never pays for you.",
     createNotConfirmed: "Marktplaats did not confirm that the new ad was placed.",
     adGone: "Marktplaats no longer has this ad.",
-    refused: "Marktplaats refused the request (HTTP {{status}}).",
+    refused: "Marktplaats did not accept it. Try again later; if it keeps happening, let us know.",
+    marktplaatsTrouble: "Marktplaats had a hiccup. Try again in a moment.",
+    draftUnusable: "The extension cannot repost this ad yet.",
+    unknown: "Something went wrong. Try again.",
   },
   pendingRow: {
     puttingBack: "Being put back…",

@@ -1,5 +1,6 @@
 package com.mprelist.subscription;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,7 +24,8 @@ import java.util.UUID;
  * its life, including the cancellation three months later, where the Checkout session that started it is long
  * out of sight
  */
-public record SubscriberOnStripe(String subscriptionId, String customerId, Optional<UUID> taggedAccount) {
+public record SubscriberOnStripe(String subscriptionId, String customerId, Optional<UUID> taggedAccount,
+		Optional<String> taggedSubject, Optional<OffsetDateTime> startedAt) {
 
 	public SubscriberOnStripe {
 		if (subscriptionId == null || subscriptionId.isBlank()) {
@@ -36,6 +38,14 @@ public record SubscriberOnStripe(String subscriptionId, String customerId, Optio
 		if (taggedAccount == null) {
 			throw new IllegalArgumentException("A subscription either carries our tag or does not; null is a "
 					+ "third answer nothing here knows how to read");
+		}
+		if (taggedSubject == null) {
+			throw new IllegalArgumentException("A subscription either carries an operator's Keycloak tag or does "
+					+ "not; null is a third answer");
+		}
+		if (startedAt == null) {
+			throw new IllegalArgumentException("Empty is how a schedule's event says it does not know when the "
+					+ "subscription was created; null is not");
 		}
 	}
 

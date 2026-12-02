@@ -136,7 +136,8 @@ record StripeEvent(String id, String type, OffsetDateTime created, JsonNode obje
 		if (subscription == null || customer == null) {
 			return Optional.empty();
 		}
-		return Optional.of(new SubscriberOnStripe(subscription, customer, Optional.empty()));
+		return Optional.of(new SubscriberOnStripe(subscription, customer, Optional.empty(), Optional.empty(),
+				Optional.empty()));
 	}
 
 	/** Stripe's id for the schedule an event is about. */
@@ -214,7 +215,8 @@ record StripeEvent(String id, String type, OffsetDateTime created, JsonNode obje
 		if (subscription == null || customer == null) {
 			return Optional.empty();
 		}
-		return Optional.of(new SubscriberOnStripe(subscription, customer, taggedAccount()));
+		return Optional.of(new SubscriberOnStripe(subscription, customer, taggedAccount(), taggedSubject(),
+				startedAt()));
 	}
 
 	/**
@@ -287,6 +289,24 @@ record StripeEvent(String id, String type, OffsetDateTime created, JsonNode obje
 		return onTheItem.isPresent() ? onTheItem : windowOn(this.object);
 	}
 
+	/**
+	 * When Stripe created the subscription, which is what tells the newer of a customer's two subscriptions
+	 * from the older (T98, ADR-0044). Empty where the event carries none, which no real one does.
+	 */
+	private Optional<OffsetDateTime> startedAt() {
+		long created = this.object.path("created").asLong(0);
+		return created == 0 ? Optional.empty()
+				: Optional.of(Instant.ofEpochSecond(created).atOffset(ZoneOffset.UTC));
+	}
+
+	/**
+	 * The account's Keycloak user ID, as an operator tags a subscription made in the Stripe dashboard for
+	 * somebody who never checked out (T98, ADR-0044). Ranked after our own tag, so Checkout's stays authoritative.
+	 */
+	private Optional<String> taggedSubject() {
+		return Optional.ofNullable(text(this.object.path("metadata").path(SUBJECT_TAG)));
+	}
+
 	/** Our own {@code app_user} id, as {@code OpenCheckout} tagged the subscription with when it was bought. */
 	private Optional<UUID> taggedAccount() {
 		String tagged = text(this.object.path("metadata").path(OpenCheckout.ACCOUNT_TAG));
@@ -349,5 +369,11 @@ record StripeEvent(String id, String type, OffsetDateTime created, JsonNode obje
 	private static final Set<String> SCHEDULE_EVENTS = Set.of("subscription_schedule.created",
 			"subscription_schedule.updated", "subscription_schedule.released", "subscription_schedule.canceled",
 			"subscription_schedule.completed");
+
+	/**
+	 * The metadata key an operator writes the Keycloak user ID under, spelled as the {@code app_user} column it
+	 * is matched against, for {@code OpenCheckout.ACCOUNT_TAG}'s reason.
+	 */
+	static final String SUBJECT_TAG = "idp_subject";
 
 }

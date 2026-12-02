@@ -1,7 +1,7 @@
 # ADR-0044: The Stripe dashboard is an operator's door
 
 **Status:** Accepted (2026-12-03)
-**Scope:** the subscription mirror (`SubscriptionRows.theRowBehind`, `ended`, `pendingSwitchDropped`), the
+**Scope:** the subscription mirror (`SubscriptionRows.theRowBehind`, `mirror`, `ended`), a new column, the
 account tags `StripeEvent` reads, the webhook's log lines, and a runbook section in `docs/click-through.md`.
 T98 is the work.
 **Refines [ADR-0036](0036-the-site-sells-and-a-subscriber-switches-in-place.md)**: the double billing that its
@@ -36,18 +36,20 @@ default tier (ADR-0018), and a schedule shows as a Scheduled switch. Two gaps we
   making an exception is not doing that. The Quota period follows whatever Stripe's period becomes
   (ADR-0037), so both choices already mirror correctly. The runbook says what each leaves the subscriber
   with.
-- **An ending only counts for the subscription the row holds.** `ended()`, and a cancel at period end
-  dropping a pending switch, change nothing when the row holds a different subscription id. A row that holds
-  none is ended as before. A second live subscription is still mirrored, since the row follows the newest one,
-  with a `WARN` naming both ids: the customer is billed twice until the operator cancels one. Create-then-cancel
-  and cancel-then-create are now both safe.
+- **The row follows the newest subscription, by when Stripe created it.** An ending changes nothing when the
+  row holds a different subscription. Any other event about a subscription created before the one the row
+  holds changes nothing either: cancelling the old one at period end is an `updated` on it, and following
+  that would put the subscriber back on the old plan for its ending to drop them to the default tier. So the
+  row stores `stripe_subscription_started`, Stripe's `created`. A row that holds none, or does not know when
+  its subscription started, follows events as before. A second live subscription is mirrored with a `WARN`
+  naming the customer and the new subscription: they are billed twice until the operator cancels the old
+  one. Create-then-cancel and cancel-then-create, at once or at period end, are all safe.
 - **`metadata.idp_subject` names an account too.** It is the Keycloak user ID the operator copies from the
   console, resolved through `app_user.idp_subject`. It ranks **`app_user_id` → `idp_subject` → customer id**,
-  so Checkout's own tag stays authoritative. Where two point at different rows, the first wins and a `WARN`
-  names both. The key is spelled as the column it names, like `app_user_id`.
-- **Sign in first.** A tag naming somebody with no `app_user` row creates nothing. "Nobody here" is logged as a
-  `WARN` when the event carried a tag, since that is always an operator's mistake, and stays `INFO` when it
-  did not, since that is somebody else's subscription. The person signs in once and the operator saves the
+  so Checkout's own tag stays authoritative. Where they point at different rows, the first wins and a `WARN`
+  names the subscription and its customer. The key is spelled as the column it names, like `app_user_id`.
+- **Sign in first.** A tag naming somebody with no `app_user` row creates nothing, and "nobody here" is
+  logged as the `WARN` it already was. The person signs in once and the operator saves the
   subscription again in the dashboard. Any edit sends `customer.subscription.updated` with the whole current
   state, and the mirror catches up from it.
 
@@ -64,6 +66,9 @@ default tier (ADR-0018), and a schedule shows as a Scheduled switch. Two gaps we
   accounts are created.
 - **Park an unmatched subscription until first sign-in.** It always lands and a typo does nothing, but it
   needs a new table and a new step in provisioning.
+- **Only a `created` event moves a row to another subscription** (no column). Stripe does not order a new
+  subscription's `created` before its `updated`, so the update could be dropped and the row left on the
+  creation state, such as `incomplete`, which is Dunning.
 - **Enforce ADR-0042 on dashboard switches.** The webhook cannot undo Stripe's billing, so in practice this
   would only be a log line.
 - **`idp_subject` outranking `app_user_id`, or refusing when they disagree.** Outranking makes re-tagging a
@@ -85,5 +90,8 @@ default tier (ADR-0018), and a schedule shows as a Scheduled switch. Two gaps we
   100% coupon, a trial or "email invoice", because charging automatically with no saved payment method is
   `incomplete`, and that is Dunning. Walk the steps once in the live dashboard, whose account is not the
   sandbox's.
-- **No migration and no Stripe setting.** `idp_subject` is already unique (V1), metadata is free-form, and
+- **One nullable column and no Stripe setting.** `V14` adds `stripe_subscription_started` with no backfill:
+  existing rows fill it on their next event. `idp_subject` is already unique (V1), metadata is free-form, and
   subscriptions made through Checkout carry `app_user_id` only, so they behave as before.
+- **The subscription module logs once.** Two rows claiming one subscription is a statement about our own
+  table that the outcome of the write cannot carry, so `SubscriptionRows` says it itself.

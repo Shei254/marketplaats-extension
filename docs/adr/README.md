@@ -53,6 +53,7 @@ written. A change that moves code updates the ADRs naming it, alongside
 | [0040](0040-the-page-button-lives-on-mijn-advertenties.md) | The second surface is a Page button on Mijn Advertenties, in its own React content script | Accepted, narrows 0004 |
 | [0042](0042-a-switch-buys-a-fresh-period-now-or-at-renewal.md) | A switch buys a fresh period, now or at renewal, and both doors are ours | Accepted, supersedes part of 0036, refines 0037 |
 | [0043](0043-the-language-belongs-to-the-device-and-is-carried.md) | The Language belongs to the device, is carried across every hand-off, and changes only our words | Accepted, refines 0033 and 0035 |
+| [0045](0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md) | A full free-placement limit is freed by a delete-first fallback | Accepted, refines 0041; brings back 0003's durable snapshot for that path only |
 
 **Amended by the 2026-08-13 session:** 0006 (Stripe narrowed to money + lifecycle), 0007 (gating depth,
 `/api/me` display state, `marktplaatsAccountId` dropped), 0009 (monorepo, React popup, Options page removed).

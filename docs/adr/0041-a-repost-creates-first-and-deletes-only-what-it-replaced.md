@@ -126,4 +126,6 @@ writes that shape again. `unlimitedStorage` and that path leave together in a la
   check, and the ADR-0028 hazards return with it.
 - **Marktplaats starts rejecting or penalising duplicates.** That was ADR-0003's fear; if it comes true,
   this order is wrong.
-- **Sellers report hitting free limits** often enough that the lost reposts matter more than the gap did.
+- **Sellers report hitting free limits** often enough that the lost reposts matter more than the gap did. *Triggered 2026-12-03: see
+  [ADR-0045](0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md), which adds a
+  delete-first fallback for that case alone.*

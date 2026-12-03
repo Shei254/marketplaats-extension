@@ -332,6 +332,23 @@ quality is ever reported as degraded, this is the first thing to check.**
 
 ---
 
+## The free-placement limit
+
+**Observed (reported by the maintainer, before 2026-12-03):** some categories cap how many ads a seller may
+have **live for free at once** — two in the case that surfaced it — and the cap is **per category**. It counts
+live ads, not placements: deleting a live ad in that category frees its slot at once, and the next create is
+free again.
+
+At the cap, `POST /plaats/ads`'s chain stops on a `/payments/…` page instead of passing through
+`previousAction=freeAdPlacement` to `syiSuccess`, and `CreateNotConfirmedError.paymentRequired` is set. That
+is the only signal we use: which categories have a cap, and what the number is, are **not** established and are
+deliberately not modelled ([ADR-0045](adr/0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md)).
+
+**Not established:** whether the create-first attempt that stopped at payment leaves an unpaid order or draft
+that itself holds a slot, and how quickly the freed slot is visible to the next create.
+
+---
+
 ## Failure modes, and what they look like
 
 The symptom is almost never at the site of the cause. This table is the point of the note.

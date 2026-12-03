@@ -886,7 +886,14 @@ describe("createAd", () => {
             {
               carrierId: null,
               labels: [
-                { carrierName: "", deliveryMethod: "PICKUP", label: "Zelf versturen", price: "4.95" },
+                // The label as the capture really carries it (seen 2026-11-17 on
+                // m2463606510): formatted for reading, currency sign and all.
+                {
+                  carrierName: "Zelf Verzenden",
+                  deliveryMethod: "UNKNOWN_BECAUSE_DIY",
+                  label: "Verzenden voor",
+                  price: "€ 20,00",
+                },
               ],
             },
           ],
@@ -901,8 +908,39 @@ describe("createAd", () => {
     // here instead.
     const body = urlencoded(http.only("/plaats/ads"));
     expect(body.pairs).toContainEqual(["shippingMethod", "diy"]);
-    expect(body.pairs).toContainEqual(["othersPrice", "4.95"]);
+    // The form's own field is a bare Dutch amount — placeholder `0,00`, the `€`
+    // drawn beside it — and the label verbatim was refused with a 400.
+    expect(body.pairs).toContainEqual(["othersPrice", "20,00"]);
     expect(body.pairs.map(([k]) => k)).not.toContain("shippingDetails.price");
+  });
+
+  it("sends a drop-off price over a thousand with the form's own separators", async () => {
+    http = stubFetch(routes());
+
+    await api.createAd(
+      goldenAd({
+        shippingInformation: {
+          augmentedLabels: [
+            {
+              carrierId: null,
+              labels: [
+                {
+                  carrierName: "Zelf Verzenden",
+                  deliveryMethod: "UNKNOWN_BECAUSE_DIY",
+                  label: "Verzenden voor",
+                  price: "€ 1.250,50",
+                },
+              ],
+            },
+          ],
+          selectedShippingOptions: [],
+        },
+      }),
+      [],
+    );
+
+    const body = urlencoded(http.only("/plaats/ads"));
+    expect(body.pairs).toContainEqual(["othersPrice", "1.250,50"]);
   });
 
   it("sends the seller's postcode as the drop-off location code", async () => {

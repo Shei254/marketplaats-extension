@@ -770,3 +770,47 @@ the hand-offs can be carrying it. [ADR-0043](adr/0043-the-language-belongs-to-th
 
 **What this does not check:** the language of Stripe's receipt mails, which follow the browser the plan was
 bought from (ADR-0043), and nothing here can change.
+
+## The Stripe dashboard · an operator changes or gives a plan (T98)
+
+**Proves:** a plan changed, given or cancelled in the Stripe dashboard is the plan the subscriber has, and an
+operator moving somebody can create the new subscription and cancel the old one in either order.
+[ADR-0044](adr/0044-the-stripe-dashboard-is-an-operators-door.md).
+
+> Needs `stripe listen` (see slice C) and two published plans. Do it once in test mode, then **once in the
+> live dashboard**, whose account is not the sandbox's. Watch the API log as you go: it is the only place a
+> mistake shows.
+
+**Before giving a plan, every time:**
+
+- **The person signs in first**, at `/` or in the popup. Somebody who never has has no account here, and a
+  subscription tagged for them changes nothing (a `WARN`, *No subscription here is billed as …*). If that
+  happened, have them sign in, then open the subscription in the dashboard and save it again, for example by
+  editing its metadata. Any edit sends the whole subscription again, and it lands.
+- **Copy, never type, the Keycloak user ID.** Keycloak admin console → realm → *Users* → search the email →
+  open the user → **ID**. A wrong but valid ID gives a stranger the plan.
+- **Search Stripe's *Customers* for their email first.** If they have paid before, use that customer: a new one
+  replaces the stored customer and splits their billing history.
+- **A comp must be billable.** Use a 100% coupon, a trial, or *Email invoice*. *Charge automatically* on a
+  customer with no saved payment method comes back `incomplete`, which is Dunning: every relist is refused.
+
+1. Give a plan: in the dashboard, **Create subscription** for the customer, on a published plan's Price, and
+   under *Metadata* add `idp_subject` = the copied ID.
+   *Expect:* within seconds the popup and `/` show that plan; the API logs *Subscription sub_… is mirrored*.
+2. Change their plan: open the subscription → **Update subscription** → another plan's Price. Try it twice:
+   once with the default (prorate, keep the billing date), once with **Reset billing cycle** and no proration.
+   *Expect:* the new plan both times. Kept billing date: the reset date in the popup does not move and the
+   reposts already used this month stay used. Reset billing cycle: a fresh month starting today with the new
+   plan's full grant. Which one is the operator's call (ADR-0044); ADR-0042's rule only binds our own switch.
+3. Move them the other way: **Create subscription** for the same customer on a third Price (no metadata
+   needed: the customer finds them).
+   *Expect:* the new plan, and a `WARN` *Customer cus_… now has a second live subscription* — they are billed
+   twice from now on.
+4. Cancel the old subscription **at period end**, then cancel it **immediately**.
+   *Expect:* nothing changes for them either time; the API logs *… was not applied: its subscriber is billed
+   through a newer subscription*. They are still on the plan from step 3.
+5. Cancel the remaining subscription immediately.
+   *Expect:* the default tier, as for any cancellation (ADR-0018).
+
+**What this does not check:** what the Customer Portal shows a subscriber with two live subscriptions. Step 4
+is what ends that state, and it should not last longer than it takes.

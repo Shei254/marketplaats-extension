@@ -47,6 +47,20 @@ public enum Mirroring {
 	 * A redelivery of an old event and a retry that overtook its own successor are the same case, and this is
 	 * where both stop.
 	 */
-	SAID_BEFORE_WHAT_IS_ALREADY_MIRRORED
+	SAID_BEFORE_WHAT_IS_ALREADY_MIRRORED,
+
+	/**
+	 * The event is about a subscription this row no longer holds: one that ended after its customer was given
+	 * another, or one created before the one held here. Most often an operator in the Stripe dashboard created
+	 * the new one before cancelling the old (T98, ADR-0044). Nothing changes, since the row follows the newer one.
+	 */
+	NOT_THE_SUBSCRIPTION_IT_HOLDS,
+
+	/**
+	 * Mirrored as {@link #MIRRORED}, from a subscription other than the one the row held while that one was still
+	 * live. The customer is billed through both until the older one is cancelled, which is an operator's to do
+	 * (T98, ADR-0044).
+	 */
+	MIRRORED_A_SECOND_SUBSCRIPTION
 
 }

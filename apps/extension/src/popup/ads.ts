@@ -55,7 +55,7 @@ export const ADS_LOADING: AdsView = { status: "loading" };
  * installing, every marktplaats.nl tab already open is one, and this is the
  * first thing a new user reads.
  */
-export const STALE_TAB = t("ads.staleTab");
+export const staleTabText = (): string => t("ads.staleTab");
 
 /**
  * What to tell the user about a failure, in words about *their* situation rather
@@ -72,7 +72,7 @@ export function describeAdsFailure(error: unknown): string {
     return t("failure.noTab");
   }
   if (error instanceof StaleMarktplaatsTabError) {
-    return STALE_TAB;
+    return staleTabText();
   }
   if (error instanceof NotAuthenticatedError) {
     return t("failure.signedOutOfMarktplaats");

@@ -9,10 +9,10 @@ import { useTranslation } from "../i18n/react";
 import { onTheSite, t } from "../i18n/words";
 import { useCountdown } from "../popup/AdList";
 import {
-  BUSY,
+  busyText,
   IDLE,
-  PACING_NOTE,
-  UNCONFIRMED,
+  pacingNoteText,
+  unconfirmedText,
   labelFor,
   refusalNote,
   rowStateFor,
@@ -60,17 +60,17 @@ interface CardView {
 }
 
 /** The sentence a repost that deleted the ad and could not put it back says here. */
-export const PUTTING_BACK = t("page.puttingBack");
+export const puttingBackText = (): string => t("page.puttingBack");
 
 /** A pending repost the background has stopped retrying (`needsUser`). */
-export const NEEDS_YOU = t("page.needsYou");
+export const needsYouText = (): string => t("page.needsYou");
 
 
 /**
  * What a waiting row is told when the background settled it before the page ever
  * saw it pending, so there is no `deleted` to read: the page claims neither.
  */
-export const SETTLED_UNSEEN = t("page.settledUnseen");
+export const settledUnseenText = (): string => t("page.settledUnseen");
 
 /** How often the page asks what the worker still holds, while a row waits on it. */
 export const PENDING_CHECK_MS = 5_000;
@@ -246,7 +246,7 @@ export function PageButtons({
       }
       setStates((current) => ({ ...current, [listingId]: IDLE }));
       // Finished or cancelled, and the page cannot tell which (ADR-0041): say only that it settled.
-      setNotes((current) => ({ ...current, [listingId]: SETTLED_UNSEEN }));
+      setNotes((current) => ({ ...current, [listingId]: settledUnseenText() }));
       setCard((open) => open ?? listingId);
     }
   }, [waiting, checked, worker]);
@@ -291,7 +291,7 @@ export function PageButtons({
       : notes[card]
         ? { tone: "info" as const, text: notes[card]!, action: null }
         : needsYou[card] && cardState.kind === "parked"
-          ? { tone: "warn" as const, text: NEEDS_YOU, action: resume() }
+          ? { tone: "warn" as const, text: needsYouText(), action: resume() }
           : cardFor(cardState, grantsNothing);
 
   return (
@@ -382,22 +382,22 @@ export function viewFor({
   title: string;
 }): ButtonView {
   if (state.kind === "busy" && pacing !== null) {
-    return { tone: "busy", label: t("page.in", { seconds: pacing }), title: PACING_NOTE, disabled: true, count: true };
+    return { tone: "busy", label: t("page.in", { seconds: pacing }), title: pacingNoteText(), disabled: true, count: true };
   }
   if (state.kind === "idle" && cooldown !== null) {
     return { tone: "cooldown", label: t("page.in", { seconds: cooldown }), title: refusalNote({ state: "cooldown", retryAfter: cooldown }, false), disabled: true, count: true };
   }
   if (state.kind === "failed" && state.action === "retry") {
-    return { tone: "retry", label: t("page.puttingBackLabel"), title: PUTTING_BACK, disabled: false, count: false };
+    return { tone: "retry", label: t("page.puttingBackLabel"), title: puttingBackText(), disabled: false, count: false };
   }
   if (needsYou) {
-    return { tone: "retry", label: t("common.again"), title: NEEDS_YOU, disabled: false, count: false };
+    return { tone: "retry", label: t("common.again"), title: needsYouText(), disabled: false, count: false };
   }
   if (state.kind === "idle" && grantsNothing) {
     return { tone: "locked", label: labelFor(state), title: refusalNote({ state: "upgrade", resetAt: null }, true), disabled: false, count: false };
   }
   if (state.kind === "idle" && elsewhere) {
-    return { tone: "locked", label: labelFor(state), title: BUSY, disabled: true, count: false };
+    return { tone: "locked", label: labelFor(state), title: busyText(), disabled: true, count: false };
   }
   const tone = toneFor(state, false);
   return {
@@ -428,12 +428,12 @@ export function cardFor(state: RowState, grantsNothing: boolean): CardView | nul
       return { tone: "info", text: refusalNote(state.locked, grantsNothing), action: actionFor(state.locked) };
     case "failed":
       return state.action === "retry"
-        ? { tone: "warn", text: PUTTING_BACK, action: resume() }
+        ? { tone: "warn", text: puttingBackText(), action: resume() }
         : { tone: "error", text: state.message, action: { kind: "again", label: t("common.tryAgain") } };
     case "parked":
-      return { tone: "info", text: UNCONFIRMED, action: null };
+      return { tone: "info", text: unconfirmedText(), action: null };
     case "waiting":
-      return { tone: "info", text: BUSY, action: null };
+      return { tone: "info", text: busyText(), action: null };
     case "busy":
     case "done":
       return null;

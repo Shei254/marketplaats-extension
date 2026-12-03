@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { AD_IS_DOWN, AD_UNCHANGED, labelFor, refusalNote, refusedTone, rowStateFor, tooltipFor } from "./relisting";
+import { words } from "../i18n/words";
+
+import { adIsDownText, adUnchangedText, labelFor, refusalNote, refusedTone, rowStateFor, tooltipFor } from "./relisting";
 
 /**
  * The two plans a refusal can land on, named rather than passed as a bare `true`
@@ -61,9 +63,9 @@ describe("what an outcome does to the row", () => {
     // copy the same way: one word for the thing users press.
     //
     // Asserted here and nowhere else, because this module owns both sentences.
-    expect(AD_IS_DOWN).toContain("herplaatsen is mislukt");
-    expect(AD_IS_DOWN).not.toContain("opnieuw plaatsen");
-    expect(AD_UNCHANGED).toContain("Er is niets herplaatst");
+    expect(adIsDownText()).toContain("herplaatsen is mislukt");
+    expect(adIsDownText()).not.toContain("opnieuw plaatsen");
+    expect(adUnchangedText()).toContain("Er is niets herplaatst");
   });
 
   it("keeps a refusal apart from a failure", () => {
@@ -136,5 +138,25 @@ describe("what a refusal says", () => {
     expect(refusedTone({ state: "upgrade", resetAt: null })).toBe("locked");
     expect(refusedTone({ state: "update-card" })).toBe("locked");
     expect(refusedTone({ state: "not-in-plan" })).toBe("locked");
+  });
+});
+
+/**
+ * A row is worded when it is drawn, in the Language on screen — never when its
+ * module loaded, which is before the Language is read and so always Dutch.
+ */
+describe("a row after the Language changed", () => {
+  afterEach(() => void words.changeLanguage("nl"));
+
+  it("is one Language from end to end", async () => {
+    await words.changeLanguage("en");
+    const row = rowStateFor({
+      status: "failed-before-delete",
+      error: { code: "API_ERROR", message: "400", status: 400, body: "" },
+      quota: QUOTA,
+    });
+    expect(row).toMatchObject({
+      message: "Nothing was reposted — your ad is unchanged. Marktplaats did not accept it. Try again later; if it keeps happening, let us know.",
+    });
   });
 });

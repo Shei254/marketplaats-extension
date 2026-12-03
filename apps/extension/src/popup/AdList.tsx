@@ -7,10 +7,10 @@ import type { ListingSummary, PendingRepost } from "../domain/types";
 import { useTranslation } from "../i18n/react";
 import { t } from "../i18n/words";
 import { positionAfter, type AdPage, type SavedPosition } from "./ad-pages";
-import { STALE_TAB, describePrice, type AdsView, type PriceLine } from "./ads";
+import { staleTabText, describePrice, type AdsView, type PriceLine } from "./ads";
 import {
   IDLE,
-  PACING_NOTE,
+  pacingNoteText,
   labelFor,
   refusalNote,
   rowStateFor,
@@ -512,7 +512,7 @@ function Ads({
     case "stale":
       return (
         <div className="popup-ads-failed">
-          <Note tone="warn">{STALE_TAB}</Note>
+          <Note tone="warn">{staleTabText()}</Note>
           <Button shape="rect" tone="primary" onClick={() => onReloadMarktplaats(view.tabId)}>
             {t("ads.reloadPage")}
           </Button>
@@ -750,7 +750,7 @@ function RowNote({
 }): JSX.Element | null {
   // Said before anything else, because while it is true the row is "busy" and a
   // busy row says nothing at all — which is the hang this note exists to not be.
-  if (pacing) return <Note tone="warn">{PACING_NOTE}</Note>;
+  if (pacing) return <Note tone="warn">{pacingNoteText()}</Note>;
   switch (state.kind) {
     case "failed":
       return <Note tone={state.tone}>{state.message}</Note>;

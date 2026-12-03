@@ -32,7 +32,7 @@ export const IDLE: RowState = { kind: "idle" };
  * the act two names. One word for the thing users press is the whole of that
  * ticket, and a word can only be one if the sentence carrying it is.
  *
- * **`AD_IS_DOWN` is the most important string in this product.** An ad that
+ * **`adIsDownText()` is the most important string in this product.** An ad that
  * vanished from Marktplaats with no explanation is the worst thing we can do to
  * somebody, and "De advertentie is opgeslagen in de extensie" is the only place
  * the user is told the snapshot (ADR-0003) is why it has not.
@@ -40,10 +40,10 @@ export const IDLE: RowState = { kind: "idle" };
  * Both are the prefix rather than the whole message: the row appends what
  * actually failed.
  */
-export const AD_UNCHANGED = t("repost.adUnchanged");
-export const UNCONFIRMED = t("repost.unconfirmed");
-export const BUSY = t("repost.busy");
-export const AD_IS_DOWN = t("repost.adIsDown");
+export const adUnchangedText = (): string => t("repost.adUnchanged");
+export const unconfirmedText = (): string => t("repost.unconfirmed");
+export const busyText = (): string => t("repost.busy");
+export const adIsDownText = (): string => t("repost.adIsDown");
 
 /**
  * The outcome the worker answered with, as a row.
@@ -66,24 +66,24 @@ export function rowStateFor(outcome: WireRelistOutcome): RowState {
         kind: "failed",
         tone: "error",
         action: "relist",
-        message: `${AD_UNCHANGED} ${describeAdsFailure(fromWireError(outcome.error))}`,
+        message: `${adUnchangedText()} ${describeAdsFailure(fromWireError(outcome.error))}`,
       };
     case "failed-recoverable":
       return {
         kind: "failed",
         tone: "warn",
         action: "retry",
-        message: `${AD_IS_DOWN} ${describeAdsFailure(fromWireError(outcome.error))}`,
+        message: `${adIsDownText()} ${describeAdsFailure(fromWireError(outcome.error))}`,
       };
     case "unconfirmed":
       return {
         kind: "parked",
-        message: UNCONFIRMED
+        message: unconfirmedText()
       }
     case "busy":
       return {
         kind: "waiting",
-        message: BUSY
+        message: busyText()
       }
   }
 }
@@ -98,7 +98,7 @@ export function rowStateFor(outcome: WireRelistOutcome): RowState {
  * fast as a worker can loop is machine-shaped against *their* Marktplaats
  * account, which is the account that gets flagged.
  */
-export const PACING_NOTE = t("repost.pacing");
+export const pacingNoteText = (): string => t("repost.pacing");
 
 /**
  * What a refusal says on the row.

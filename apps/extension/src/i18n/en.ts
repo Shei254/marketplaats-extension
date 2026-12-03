@@ -188,6 +188,7 @@ export const en = {
       "tab-closed": "The Marktplaats tab was closed while reposting.",
       "logged-out": "You are signed out of Marktplaats.",
       server: "Marktplaats had an outage.",
+      "payment-required": "Marktplaats now asks for money to place it again, and the extension never pays for you.",
     },
     placeAgain: "Place again",
   },

@@ -8,8 +8,8 @@ import { base64ToBytes, bytesToBase64 } from "../shared/base64";
  * A create-first record (ADR-0041) is a few ids and stored as it is. Only an
  * ADR-0003 snapshot carries photos, whose bytes are base64 encoded because
  * chrome.storage serializes to a JSON-like form that does not round-trip
- * Uint8Array — and those are only ever read back and cleared now, which is why
- * `unlimitedStorage` stays until they have drained.
+ * Uint8Array. The Delete-first fallback writes them again (ADR-0045), which is
+ * why `unlimitedStorage` stays.
  *
  * Not unit-tested: chrome.storage is a system boundary, verified by manual QA.
  */

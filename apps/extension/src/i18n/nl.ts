@@ -191,6 +191,7 @@ export const nl = {
       "tab-closed": "Het Marktplaats-tabblad werd gesloten tijdens het herplaatsen.",
       "logged-out": "Je bent uitgelogd bij Marktplaats.",
       server: "Marktplaats had een storing.",
+      "payment-required": "Marktplaats vraagt nu geld om hem opnieuw te plaatsen, en de extensie betaalt nooit voor je.",
     },
     placeAgain: "Opnieuw plaatsen",
   },

@@ -151,6 +151,17 @@ export interface FakeClientOptions {
    * nothing (ADR-0041): a payment page, or somewhere unrecognised.
    */
   createEndsOn?: "payment" | "elsewhere";
+  /**
+   * A **Free-placement limit** (ADR-0045): how many ads may be live at once.
+   * A create past it ends on the cap's payment page and places nothing; deleting
+   * an ad frees a slot at once, as observed.
+   */
+  freePlacementLimit?: number;
+  /**
+   * The cap still counts the ads deleted since the fake was made — Marktplaats
+   * not yet having caught up with a delete — so freeing a slot frees nothing.
+   */
+  capCountsDeleted?: boolean;
   /** Number of times createAd throws before it succeeds. */
   createFailures?: number;
   /** What those failed creates throw; a network-shaped error if unset. */
@@ -172,6 +183,23 @@ export interface FakeClientOptions {
    * lost on the way back, which is what the duplicate check exists for.
    */
   lostReplies?: number;
+}
+
+/**
+ * A create that stopped on a full **Free-placement limit**'s own payment page.
+ *
+ * **A stand-in for a signature nobody has recorded yet** (ADR-0045): the real
+ * check recognises no chain as a full cap, so the fake says so itself. When the
+ * chain is captured live, this becomes a `CreateNotConfirmedError` on that URL.
+ */
+export class FullCapChain extends CreateNotConfirmedError {
+  constructor() {
+    super("https://www.marktplaats.nl/payments/orderOverview/index.html?orderId=cap");
+  }
+
+  override get freePlacementLimitFull(): boolean {
+    return true;
+  }
 }
 
 export class FakeMarktplaatsClient implements MarktplaatsClient {
@@ -268,6 +296,10 @@ export class FakeMarktplaatsClient implements MarktplaatsClient {
     if (this.opts.createEndsOn === "payment") {
       throw new CreateNotConfirmedError("https://www.marktplaats.nl/payments/orderOverview/index.html?orderId=1");
     }
+    const counted = this.ads.size + (this.opts.capCountsDeleted ? this.deletedCount() : 0);
+    if (this.opts.freePlacementLimit !== undefined && counted >= this.opts.freePlacementLimit) {
+      throw new FullCapChain();
+    }
     if (this.opts.createEndsOn === "elsewhere") {
       throw new CreateNotConfirmedError("https://www.marktplaats.nl/plaats/ads");
     }
@@ -363,6 +395,15 @@ export class FakeMarktplaatsClient implements MarktplaatsClient {
   /** Test helper: from now on, listMyAds throws this. */
   breakListing(error: Error): void {
     this.opts.listError = error;
+  }
+
+  private deletedCount(): number {
+    return this.events.filter((e) => e.type === "delete").length;
+  }
+
+  /** Test helper: the cap stops counting deleted ads — Marktplaats caught up. */
+  catchUpWithDeletes(): void {
+    this.opts.capCountsDeleted = false;
   }
 
   /** Test helper: how many creates reached Marktplaats. */

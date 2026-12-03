@@ -423,6 +423,21 @@ describe("createAd's answer — a Confirmed create (ADR-0041)", () => {
     expect((failure as InstanceType<Errors["CreateNotConfirmedError"]>).paymentRequired).toBe(true);
   });
 
+  /**
+   * **Strict until recorded** (ADR-0045). An ad that costs money in any case also
+   * stops under `/payments/`, and reading that as a full cap deletes the ad for
+   * nothing. No chain is a full cap until the cap's own one has been captured live.
+   */
+  it.each([
+    "https://www.marktplaats.nl/payments/orderOverview/index.html?previousAction=paidAdPlacement&orderId=1",
+    "https://www.marktplaats.nl/payments/orderOverview/index.html?previousAction=freeAdPlacement&orderId=1",
+  ])("reads no payment page as a full free-placement limit yet: %s", async (finalUrl) => {
+    http = createEndingOn(finalUrl);
+    const failure = await api.createAd(goldenAd(), []).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(errors.CreateNotConfirmedError);
+    expect((failure as InstanceType<Errors["CreateNotConfirmedError"]>).freePlacementLimitFull).toBe(false);
+  });
+
   it("is refused on a seller view that does not say the placement succeeded", async () => {
     http = createEndingOn("https://www.marktplaats.nl/seller/view/m2464420632");
     const failure = await api.createAd(goldenAd(), []).catch((e: unknown) => e);

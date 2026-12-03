@@ -53,8 +53,9 @@ export type RelistOutcome =
   /** Nothing was removed from Marktplaats; the original ad is intact. */
   | { status: "failed-before-delete"; error: unknown; quota: RemainingQuota | null }
   /**
-   * Only an ADR-0003 snapshot can end here now: its original was deleted and the
-   * re-create failed, so the stored copy is kept for retry.
+   * Only a delete-first snapshot can end here — the Delete-first fallback's, or an
+   * ADR-0003 one: its original was deleted and the re-create failed, so the stored
+   * copy is kept for retry.
    */
   | { status: "failed-recoverable"; listingId: string; error: unknown; quota: RemainingQuota | null }
   /**
@@ -226,9 +227,45 @@ export class RelistOrchestrator {
     try {
       newId = await this.client.createAd(captured.draft, captured.photos);
     } catch (error) {
+      if (error instanceof CreateNotConfirmedError && error.freePlacementLimitFull) {
+        return this.freeTheSlot(record, captured);
+      }
       return this.createNotConfirmed(record, error);
     }
     return this.replaceOriginal(record, newId);
+  }
+
+  /**
+   * **The Delete-first fallback** (ADR-0045). The create stopped on a full
+   * Free-placement limit, and a delete frees the slot. From here the original is
+   * gone, so the Durable snapshot is written first: it is the only copy.
+   */
+  private async freeTheSlot(record: CreateUnconfirmed, captured: CapturedListing): Promise<RelistOutcome> {
+    const snapshot: AdSnapshot = {
+      listingId: record.listingId,
+      draft: captured.draft,
+      photos: captured.photos,
+      phase: "captured",
+      createdAt: record.createdAt,
+      grantJti: record.grantJti,
+      fallback: true,
+    };
+    try {
+      await this.store.save(snapshot);
+    } catch (error) {
+      // No copy on disk, so nothing may be deleted: the original stays live.
+      console.error("[relist] could not save the snapshot the fallback needs", error);
+      return this.cancel(record, error);
+    }
+    const deletion = await this.deleteOriginal(record.listingId);
+    // Not seen to go: ADR-0003's resume asks Marktplaats — still there is cancelled
+    // and refunded, gone is put back, and no answer waits (ADR-0039).
+    if (!deletion.deleted) return this.legacyResumeCaptured(snapshot, true);
+    const deleted: AdSnapshot = { ...snapshot, phase: "deleted" };
+    try {
+      await this.store.save(deleted);
+    } catch { /* the captured copy is on disk, and its resume finds the ad gone */ }
+    return this.legacyRecreate(deleted, false);
   }
 
   /**
@@ -353,13 +390,18 @@ export class RelistOrchestrator {
   }
 
   /**
-   * Drop a pending repost at the user's word. Nothing is reported. Refused
-   * (`false`) while it is being finished, since that attempt may be creating or
-   * deleting this second.
+   * Drop a pending repost at the user's word. Refused (`false`) while it is being
+   * finished, since that attempt may be creating or deleting this second.
+   *
+   * Nothing is reported, except for the Delete-first fallback's record: its
+   * report was held while the ad was offline, and an ad let go was never placed,
+   * so its unit goes back (ADR-0045).
    */
   async letGo(listingId: string): Promise<boolean> {
     if (this.isRunning(listingId)) return false;
+    const record = await this.store.get(listingId);
     await this.store.clear(listingId);
+    if (record && isLegacy(record) && record.fallback) await this.report(record.grantJti, "FAILED_BEFORE_DELETE");
     return true;
   }
 
@@ -587,12 +629,11 @@ export class RelistOrchestrator {
   }
 
   // ==========================================================================
-  // ADR-0003's delete-first snapshots, drained (ADR-0041)
+  // Delete-first snapshots: the Delete-first fallback's (ADR-0045), and
+  // ADR-0003's carried over by an update (ADR-0041)
   //
-  // A seller who updates with one of these pending has an ad that is gone from
-  // Marktplaats, and this snapshot is its only copy. They are finished as before
-  // and never written in this shape again; this path and `unlimitedStorage` go
-  // together in a later release.
+  // Either way the ad is gone from Marktplaats, or may be, and this snapshot is
+  // its only copy. A fallback's is reported only once the ad is back or let go.
   // ==========================================================================
 
   /**
@@ -663,12 +704,21 @@ export class RelistOrchestrator {
         if (found.state === "landed") return this.legacyFinish(attempt, found.id);
       }
       try {
-        await this.store.save({ ...attempt, needsUser: sendingAgainCannotFix(error), failure: failureKind(error) });
+        // A payment chain is an answer, not a lost reply: it placed nothing, so the
+        // next attempt has nothing to look for and no window to wait out.
+        const answered = error instanceof CreateNotConfirmedError && error.paymentRequired;
+        await this.store.save({
+          ...attempt,
+          ...(answered ? { idsBeforeCreate: undefined, createSentAt: undefined } : {}),
+          needsUser: sendingAgainCannotFix(error),
+          failure: failureKind(error),
+        });
       } catch { /* the previous copy is still on disk */ }
-      return {
-        status: "failed-recoverable", listingId: attempt.listingId, error,
-        quota: await this.report(attempt.grantJti, "FAILED_AFTER_DELETE"),
-      };
+      // The fallback's ad is offline and nothing was placed: its unit is settled
+      // when the ad is back and refunded when it is let go, never charged here,
+      // and FAILED_AFTER_DELETE stays ADR-0041's canary (ADR-0045).
+      const quota = attempt.fallback ? null : await this.report(attempt.grantJti, "FAILED_AFTER_DELETE");
+      return { status: "failed-recoverable", listingId: attempt.listingId, error, quota };
     }
     return this.legacyFinish(attempt, newId);
   }

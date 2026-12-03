@@ -261,7 +261,8 @@ export interface CapturedListing {
  *  - "replaced": the create was confirmed, the original is still to delete —
  *    **old ad still to delete**.
  *
- * Delete-first (ADR-0003), only ever read now — drained, never written:
+ * Delete-first, written only by the Delete-first fallback (ADR-0045) and
+ * otherwise carried over from ADR-0003:
  *  - "captured": snapshot saved, the original may or may not be deleted yet.
  *  - "deleted": the original is confirmed gone; only re-create remains.
  */
@@ -312,8 +313,16 @@ export interface OldAdToDelete extends RecordBase {
   newListingId: string;
 }
 
-/** ADR-0003's durable pre-delete snapshot — read and finished, never written (ADR-0041). */
+/**
+ * ADR-0003's durable pre-delete snapshot. Written again only by the
+ * **Delete-first fallback** (ADR-0045); an older one is drained (ADR-0041).
+ */
 export interface AdSnapshot {
+  /**
+   * Written by the Delete-first fallback rather than carried over from ADR-0003.
+   * Its outcome is reported only once the ad is back or let go (ADR-0045).
+   */
+  fallback?: boolean;
   /** id of the original listing being relisted. */
   listingId: string;
   /** The captured ad, re-submitted verbatim to createAd on restore. */

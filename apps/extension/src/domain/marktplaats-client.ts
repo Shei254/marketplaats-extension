@@ -58,6 +58,18 @@ export class CreateNotConfirmedError extends Error {
     this.name = "CreateNotConfirmedError";
   }
 
+  /**
+   * The chain stopped on a full **Free-placement limit**'s own payment page — the
+   * slot is what costs money, not the ad, so deleting the original frees it
+   * (ADR-0045). **Recognises nothing yet**: the cap's chain has not been recorded,
+   * and an ad that costs money in any case also stops under `/payments/`, where a
+   * delete would take the ad offline for nothing. Record it in Banken, then match
+   * it here.
+   */
+  get freePlacementLimitFull(): boolean {
+    return false;
+  }
+
   get paymentRequired(): boolean {
     try {
       return new URL(this.endedOn, "https://www.marktplaats.nl").pathname.startsWith("/payments/");

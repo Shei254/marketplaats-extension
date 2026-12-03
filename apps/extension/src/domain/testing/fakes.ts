@@ -7,6 +7,7 @@ import {
   AdNotFoundError,
   ApiRequestError,
   CreateNotConfirmedError,
+  FreePlacementLimitFullError,
   type MarktplaatsClient,
 } from "../marktplaats-client";
 import type { RelistPacing } from "../relist-pace";
@@ -185,23 +186,6 @@ export interface FakeClientOptions {
   lostReplies?: number;
 }
 
-/**
- * A create that stopped on a full **Free-placement limit**'s own payment page.
- *
- * **A stand-in for a signature nobody has recorded yet** (ADR-0045): the real
- * check recognises no chain as a full cap, so the fake says so itself. When the
- * chain is captured live, this becomes a `CreateNotConfirmedError` on that URL.
- */
-export class FullCapChain extends CreateNotConfirmedError {
-  constructor() {
-    super("https://www.marktplaats.nl/payments/orderOverview/index.html?orderId=cap");
-  }
-
-  override get freePlacementLimitFull(): boolean {
-    return true;
-  }
-}
-
 export class FakeMarktplaatsClient implements MarktplaatsClient {
   private readonly ads: Map<string, CapturedListing>;
   private createFailuresLeft: number;
@@ -298,7 +282,9 @@ export class FakeMarktplaatsClient implements MarktplaatsClient {
     }
     const counted = this.ads.size + (this.opts.capCountsDeleted ? this.deletedCount() : 0);
     if (this.opts.freePlacementLimit !== undefined && counted >= this.opts.freePlacementLimit) {
-      throw new FullCapChain();
+      // What Marktplaats answers at the cap (observed 2026-12-03): the form again,
+      // with a 400 that `createAd` reads as a full limit.
+      throw new FreePlacementLimitFullError(counted, this.opts.freePlacementLimit);
     }
     if (this.opts.createEndsOn === "elsewhere") {
       throw new CreateNotConfirmedError("https://www.marktplaats.nl/plaats/ads");

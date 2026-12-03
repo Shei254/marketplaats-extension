@@ -8,6 +8,7 @@ import {
   RelayMarktplaatsClient,
   StaleMarktplaatsTabError,
 } from "./relay-marktplaats-client";
+import { FreePlacementLimitFullError } from "../domain/marktplaats-client";
 
 /**
  * Which marktplaats.nl tab the relay talks through (ADR-0039). A **Stale tab** —
@@ -89,5 +90,15 @@ describe("a stale tab crossing into the popup", () => {
 
     expect(rebuilt).toBeInstanceOf(StaleMarktplaatsTabError);
     expect((rebuilt as StaleMarktplaatsTabError).tabId).toBe(7);
+  });
+});
+
+describe("a full free-placement limit crossing into the worker", () => {
+  /** The fallback is chosen on this type alone (ADR-0045), so the type must survive. */
+  it("is still a full limit on the other side, with its numbers", () => {
+    const rebuilt = fromWireError(toWireError(new FreePlacementLimitFullError(2, 2)));
+
+    expect(rebuilt).toBeInstanceOf(FreePlacementLimitFullError);
+    expect(rebuilt).toMatchObject({ liveListings: 2, maxFree: 2 });
   });
 });

@@ -334,23 +334,36 @@ quality is ever reported as degraded, this is the first thing to check.**
 
 ## The free-placement limit
 
-**Observed (reported by the maintainer, before 2026-12-03):** some categories cap how many ads a seller may
-have **live for free at once** — two in the case that surfaced it — and the cap is **per category**. **Banken (sofas)** is one
-category with a cap. It counts
-live ads, not placements: deleting a live ad in that category frees its slot at once, and the next create is
-free again.
+**Observed 2026-12-03 in Banken (Bankstellen, l1 `504`, l2 `505`, bucket `133`) on a live account:** some
+categories cap how many ads a seller may have **live for free at once**, **per category**. Banken's cap is two.
+Two test ads placed there went through the usual free chain (`freeAdPlacement` → `syiSuccess`); with both live,
+the placement form for a third says so in Marktplaats's own words — *"Bankstellen is een betaalde categorie. Je
+hebt momenteel 2 advertentie(s) actief in deze categorie. Het maximum voor gratis plaatsing in deze categorie is
+2 advertentie(s)."* — and offers no `FREE` bundle any more, only `BASIC` (€ 2,40), `PLUS` and `PREMIUM`.
 
-At the cap, `POST /plaats/ads`'s chain stops on a `/payments/…` page instead of passing through
-`previousAction=freeAdPlacement` to `syiSuccess`, and `CreateNotConfirmedError.paymentRequired` is set. That
-is the only signal we use: which categories have a cap, and what the number is, are **not** established and are
-deliberately not modelled ([ADR-0045](adr/0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md)).
+**At the cap the create is not a payment page: it is a `400`.** A repost's `POST /plaats/ads` still sends the
+free bundle, and Marktplaats answers `400` with the form again, no redirect at all; the page shows only the
+generic *"Sorry, er is iets fout gegaan."* Its `reactData.category` block carries the reason:
 
-**Not established: what the chain looks like at the cap, as distinct from an ad that costs money to place in
-any case.** Both end under `/payments/`. Until the cap's own signature is recorded, the fallback reads no
-payment page as a full cap, and every one is refused as before. Record one by placing a third ad in Banken.
+```
+"isFreemium":true, "isPaidAd":true, "isNewPaidAd":true,
+"liveListingsForUser":2, "maxFreeLiveListingsForCategory":2,
+"errors":{"fallbackerror":"Sorry, er is iets fout gegaan. Probeer het nog een keer."}
+```
 
-**Not established:** whether the create-first attempt that stopped at payment leaves an unpaid order or draft
-that itself holds a slot, and how quickly the freed slot is visible to the next create.
+`createAd` reads exactly that — `isFreemium` and `liveListingsForUser >= maxFreeLiveListingsForCategory` — as
+`FreePlacementLimitFullError`, the Delete-first fallback's only trigger
+([ADR-0045](adr/0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md)). Any other `400`
+stays an `ApiRequestError`. Before this, a seller at the cap saw a bare "refused (HTTP 400)".
+
+**The fallback, end to end, the same day:** with both Banken test ads live, a repost of one went `POST
+/plaats/ads` → `400` (the cap) → `DELETE /seller/api/delete-ad` → `POST /plaats/ads` → `302
+…previousAction=freeAdPlacement…` → `302 /seller/view/<new id>?previousAction=syiSuccess`, and ended
+`relisted` with no pending record left. **The freed slot was usable at once** — the re-create a second after the
+delete was free.
+
+**Not established:** what a category where every placement costs money answers — it would have to carry these
+same freemium fields to be read as a full cap, and nobody has looked (a later ticket).
 
 ---
 

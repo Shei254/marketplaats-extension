@@ -16,7 +16,7 @@ import type {
   UploadPhoto
 } from "../domain/types";
 import { extractCsrfToken } from "./csrf";
-import { ApiRequestError, CreateNotConfirmedError } from "../domain/marktplaats-client";
+import { ApiRequestError, CreateNotConfirmedError, FreePlacementLimitFullError } from "../domain/marktplaats-client";
 import {
   isEndpointConfigChange,
   loadEndpointConfig,
@@ -375,8 +375,29 @@ export async function createAd(draft: CapturedAd, photos: Photo[]): Promise<stri
   // request() throws on any non-ok status. A `200` is not a create, though: the
   // redirects are followed inside this one fetch, and only where they end says
   // whether an ad was placed, and which (observed 2026-11-11, ADR-0041).
-  const res = await request(cfg, "createAd", { init: { method: "POST", body: form } });
+  let res: Response;
+  try {
+    res = await request(cfg, "createAd", { init: { method: "POST", body: form } });
+  } catch (error) {
+    throw fullCapOr(error);
+  }
   return placedAdId(res.url);
+}
+
+/**
+ * A create refused because the category's free slots are used: Marktplaats
+ * answers `400` with the form again, and the form's `category` block says so
+ * (observed 2026-12-03, ADR-0045). **Only that positive signature** — any other
+ * refusal is passed on as it came, since reading one as a full cap would delete
+ * an ad to free a slot that does not exist.
+ */
+export function fullCapOr(error: unknown): unknown {
+  if (!(error instanceof ApiRequestError) || error.status !== 400) return error;
+  const freemium = /"isFreemium"\s*:\s*true/.test(error.body);
+  const live = /"liveListingsForUser"\s*:\s*(\d+)/.exec(error.body)?.[1];
+  const max = /"maxFreeLiveListingsForCategory"\s*:\s*(\d+)/.exec(error.body)?.[1];
+  if (!freemium || live === undefined || max === undefined) return error;
+  return Number(live) >= Number(max) ? new FreePlacementLimitFullError(Number(live), Number(max)) : error;
 }
 
 /**

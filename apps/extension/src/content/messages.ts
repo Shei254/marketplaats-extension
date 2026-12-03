@@ -1,5 +1,6 @@
 import {
-    AdNotFoundError, CreateNotConfirmedError, DraftUnusableError, NotAuthenticatedError, SpikePendingError,
+    AdNotFoundError, CreateNotConfirmedError, DraftUnusableError, FreePlacementLimitFullError, NotAuthenticatedError,
+    SpikePendingError,
 } from "../domain/marktplaats-client";
 import type {AdsPage, CapturedAd, ListingSummary, Photo} from "../domain/types";
 import {base64ToBytes, bytesToBase64} from "../shared/base64";
@@ -53,6 +54,7 @@ export type WireErrorCode =
     | "AD_NOT_FOUND"
     | "DRAFT_UNUSABLE"
     | "CREATE_NOT_CONFIRMED"
+    | "FREE_PLACEMENT_LIMIT_FULL"
     | "SIGN_IN_CANCELLED"
     | "SIGN_IN_FAILED"
     | "NOT_AUTHENTICATED"
@@ -72,6 +74,9 @@ export interface WireError {
     body?: string;
     /** Where the create's redirect chain ended, on `CREATE_NOT_CONFIRMED`. */
     endedOn?: string;
+    /** The category's live and maximum free ads, on `FREE_PLACEMENT_LIMIT_FULL`. */
+    liveListings?: number;
+    maxFree?: number;
     /** The tab to reload, on `STALE_MARKTPLAATS_TAB`. */
     tabId?: number;
 }
@@ -115,6 +120,13 @@ export function toWireError(error: unknown): WireError {
 
     if (error instanceof DraftUnusableError) {
         return {code: "DRAFT_UNUSABLE", message: error.message};
+    }
+
+    if (error instanceof FreePlacementLimitFullError) {
+        return {
+            code: "FREE_PLACEMENT_LIMIT_FULL", message: error.message,
+            liveListings: error.liveListings, maxFree: error.maxFree,
+        };
     }
 
     if (error instanceof CreateNotConfirmedError) {
@@ -168,6 +180,8 @@ export function fromWireError(error: WireError): Error {
             return new SignInFailedError(error.message);
         case "DRAFT_UNUSABLE":
             return new DraftUnusableError(error.message);
+        case "FREE_PLACEMENT_LIMIT_FULL":
+            return new FreePlacementLimitFullError(error.liveListings ?? 0, error.maxFree ?? 0);
         case "CREATE_NOT_CONFIRMED":
             return new CreateNotConfirmedError(error.endedOn ?? "");
         case "TIMEOUT":

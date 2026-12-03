@@ -13,9 +13,9 @@ Create-first needs one more slot, and a create that would cost money is refused 
 would have freed the slot."* One of its revisit triggers was sellers hitting that limit. They have.
 
 In some categories Marktplaats allows a seller only a few ads live for free at once, two in the case that
-surfaced this. A seller with two live ads in such a category presses Repost. The create is the third, its
-redirect chain stops on `/payments/…`, `CreateNotConfirmedError.paymentRequired` is set, and the repost ends
-`FAILED_BEFORE_DELETE` with *"Marktplaats asks for money to place this ad again"*. The seller lost nothing,
+surfaced this. A seller with two live ads in such a category presses Repost.
+The create is the third: Marktplaats answers `400` with the form again, because the FREE bundle a repost sends
+is no longer offered, and the repost ends `FAILED_BEFORE_DELETE` as a bare refusal. The seller lost nothing,
 but the product cannot do its one job for them.
 
 **The limit counts live ads, not placements**, per category. Deleting a live ad frees its slot at once
@@ -30,17 +30,20 @@ delete → create → confirm.** The glossary calls this the **Delete-first fall
 
 ### Reactive, never predicted
 
-The fallback runs **only** when the create-first chain stopped on a payment page. That response is
-Marktplaats telling us the slot is full, and it placed nothing. We keep no model of which categories have a
-limit or what the number is: the rules are unobserved and Marktplaats can change them without notice. Every
-other repost keeps ADR-0041's promise that no failure leaves a seller with fewer ads.
+The fallback runs **only** when the create-first attempt was refused for a full cap, which Marktplaats states
+itself: the `400`'s form page carries `isFreemium` and `liveListingsForUser >= maxFreeLiveListingsForCategory`
+(observed 2026-12-03 in Banken). `createAd` reads that as `FreePlacementLimitFullError`. We keep no model of
+which categories have a cap or what the number is: the page that refuses says both. Every other repost keeps
+ADR-0041's promise that no failure leaves a seller with fewer ads.
 
-**And only on a full cap's own payment page, never on any payment page.** An ad that costs money to place in
-any case — a paid category, a paid placement — also stops at `/payments/`. Delete-first frees nothing for that
-ad: the re-create meets the same page and the seller's ad, perhaps one they paid for, is offline. So the trigger
-is a check on the chain that recognises the cap's signature, and **until that signature is recorded live it
-recognises nothing**: every payment page is refused exactly as under ADR-0041. Banken (sofas) is a capped
-category to record it in.
+**And only on that positive signature, never on any refusal or payment page.** An ad that costs money to place
+in any case gains nothing from a delete: the re-create meets the same refusal, and the seller's ad, perhaps one
+they paid for, is offline. Any `400` without the cap's fields, and every payment page, is refused exactly as
+under ADR-0041. A category where every placement costs money has not been observed; it would have to carry
+these same freemium fields to be misread.
+
+*Amended the same day:* this ADR first assumed the cap would stop on a payment page, and shipped a check that
+recognised none until the chain was recorded. Recorded, it is not a payment page at all.
 
 ### The Durable snapshot is written again, by this path only
 
@@ -51,7 +54,7 @@ never written"* becomes *"written only by the fallback"*.
 
 ### Payment again after the delete parks, it does not retry
 
-If the create after the delete also stops at payment, the record is a **Pending repost** *deleted, not yet
+If the create after the delete still meets the cap, or stops at payment, the record is a **Pending repost** *deleted, not yet
 back*. It goes to `needsUser` straight away, as `sendingAgainCannotFix` already decides for a payment chain.
 The row says the ad has been deleted and not yet put back, that Marktplaats is asking for payment to place
 it again and the extension never pays, and offers **Retry** and **Do not put it back**. Every other failure
@@ -119,8 +122,8 @@ one. A fallback that succeeds looks like any other repost. Only a parked record 
 
 ## Revisit if
 
-- **The cap's chain is recorded.** That fills in the check and switches the fallback on; until then this ADR
-  ships as code that never runs.
+- **The cap's `400` stops carrying `liveListingsForUser` / `maxFreeLiveListingsForCategory`.** The fallback
+  goes quiet rather than wrong — every refusal is then an ordinary one — and the signature must be found again.
 
 - **A delete stops freeing the slot at once**, or the limit turns out to count placements over a period. Then
   the fallback takes ads offline that it cannot put back for free, and must stop.

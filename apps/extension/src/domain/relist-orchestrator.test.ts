@@ -851,4 +851,147 @@ describe("RelistOrchestrator", () => {
       ]);
     });
   });
+
+  /**
+   * **The Delete-first fallback** (ADR-0045). Create-first needs one more slot
+   * than a seller at a category's free cap has; there, and only there, the
+   * original is deleted to free it and the ad placed again.
+   */
+  describe("at a full free-placement limit", () => {
+    it("deletes the original to free the slot, places it again, and settles once", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+
+      const outcome = await orchestrator.relist("ad-1");
+
+      expect(outcome.status).toBe("relisted");
+      expect(client.has("ad-1")).toBe(false);
+      expect(client.lastCreated()?.draft.title).toBe("Bank");
+      expect(client.ids()).toHaveLength(2);
+      expect(await store.list()).toEqual([]);
+      expect(gate.reports).toEqual([{ jti: "grant-1", outcome: "SUCCESS" }]);
+    });
+
+    /**
+     * The one way the fallback leaves an ad offline: the slot it freed did not
+     * free. Nothing is retried in the background and nothing is reported — the
+     * seller is told, and the stored copy is the ad until they act.
+     */
+    it("parks the ad as deleted and waits for the seller when Marktplaats still asks for payment", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+        capCountsDeleted: true,
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+
+      const outcome = await orchestrator.relist("ad-1");
+
+      expect(outcome.status).toBe("failed-recoverable");
+      expect(client.has("ad-1")).toBe(false);
+      expect(await orchestrator.pendingReposts()).toMatchObject([
+        { listingId: "ad-1", title: "Bank", deleted: true, needsUser: true, failure: "payment-required" },
+      ]);
+      const [kept] = await store.list();
+      expect(kept && "draft" in kept ? kept.draft.title : null).toBe("Bank");
+      expect(gate.reports).toEqual([]);
+    });
+
+    it("settles once the seller's Retry puts the ad back", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+        capCountsDeleted: true,
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+      await orchestrator.relist("ad-1");
+      client.catchUpWithDeletes();
+
+      const outcome = await orchestrator.retry("ad-1");
+
+      expect(outcome.status).toBe("relisted");
+      expect(client.lastCreated()?.draft.title).toBe("Bank");
+      expect(await store.list()).toEqual([]);
+      expect(gate.reports).toEqual([{ jti: "grant-1", outcome: "SUCCESS" }]);
+    });
+
+    it("refunds the unit when the seller lets the deleted ad go", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+        capCountsDeleted: true,
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+      await orchestrator.relist("ad-1");
+
+      expect(await orchestrator.letGo("ad-1")).toBe(true);
+
+      expect(await store.list()).toEqual([]);
+      expect(gate.reports).toEqual([{ jti: "grant-1", outcome: "FAILED_BEFORE_DELETE" }]);
+    });
+
+    it("reports nothing while a re-create that may yet work is retried", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+        createFailures: 1,
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+
+      const outcome = await orchestrator.relist("ad-1");
+
+      expect(outcome.status).toBe("failed-recoverable");
+      expect(await orchestrator.pendingReposts()).toMatchObject([{ listingId: "ad-1", deleted: true, needsUser: false }]);
+      expect(gate.reports).toEqual([]);
+    });
+
+    /** A worker evicted between the delete and the create leaves only the snapshot. */
+    it("puts the ad back from its snapshot after an interruption, and settles then", async () => {
+      const client = new FakeMarktplaatsClient([], { ads: { "ad-2": sampleAd("Fauteuil") }, freePlacementLimit: 2 });
+      const store = new InMemorySnapshotStore();
+      const { draft, photos } = sampleAd("Bank");
+      store.seed({ listingId: "ad-1", draft, photos, phase: "deleted", createdAt: 1, grantJti: "grant-7", fallback: true });
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+
+      const [outcome] = await orchestrator.resumeAll();
+
+      expect(outcome?.status).toBe("relisted");
+      expect(client.lastCreated()?.draft.title).toBe("Bank");
+      expect(await store.list()).toEqual([]);
+      expect(gate.reports).toEqual([{ jti: "grant-7", outcome: "SUCCESS" }]);
+    });
+
+    it("hands the unit back and leaves the original live when the delete does not go through", async () => {
+      const client = new FakeMarktplaatsClient([], {
+        ads: { "ad-1": sampleAd("Bank"), "ad-2": sampleAd("Fauteuil") },
+        freePlacementLimit: 2,
+        deleteError: new ApiRequestError("deleteAd", 500, ""),
+      });
+      const store = new InMemorySnapshotStore();
+      const gate = new FakeRelistPermission();
+      const orchestrator = new RelistOrchestrator(client, store, gate, new FakePace());
+
+      const outcome = await orchestrator.relist("ad-1");
+
+      expect(outcome.status).toBe("failed-before-delete");
+      expect(client.has("ad-1")).toBe(true);
+      expect(client.creates()).toBe(0);
+      expect(await store.list()).toEqual([]);
+      expect(gate.reports).toEqual([{ jti: "grant-1", outcome: "FAILED_BEFORE_DELETE" }]);
+    });
+  });
 });

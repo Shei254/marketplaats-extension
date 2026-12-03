@@ -11,7 +11,8 @@ function why(failure: FailureKind): string {
 
 /**
  * Create-first (ADR-0041) means two of these say the ad is online, because it
- * is: only a delete-first snapshot from before the update can be `deleted`.
+ * is: only a delete-first snapshot — the Delete-first fallback's, or one from
+ * before the update — can be `deleted`.
  */
 function headline(p: PendingRepost): string {
     if (p.replaced) return t("notice.replaced", { title: p.title });

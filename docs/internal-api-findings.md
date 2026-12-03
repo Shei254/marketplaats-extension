@@ -335,7 +335,8 @@ quality is ever reported as degraded, this is the first thing to check.**
 ## The free-placement limit
 
 **Observed (reported by the maintainer, before 2026-12-03):** some categories cap how many ads a seller may
-have **live for free at once** — two in the case that surfaced it — and the cap is **per category**. It counts
+have **live for free at once** — two in the case that surfaced it — and the cap is **per category**. **Banken (sofas)** is one
+category with a cap. It counts
 live ads, not placements: deleting a live ad in that category frees its slot at once, and the next create is
 free again.
 
@@ -343,6 +344,10 @@ At the cap, `POST /plaats/ads`'s chain stops on a `/payments/…` page instead o
 `previousAction=freeAdPlacement` to `syiSuccess`, and `CreateNotConfirmedError.paymentRequired` is set. That
 is the only signal we use: which categories have a cap, and what the number is, are **not** established and are
 deliberately not modelled ([ADR-0045](adr/0045-a-full-free-placement-limit-is-freed-by-a-delete-first-fallback.md)).
+
+**Not established: what the chain looks like at the cap, as distinct from an ad that costs money to place in
+any case.** Both end under `/payments/`. Until the cap's own signature is recorded, the fallback reads no
+payment page as a full cap, and every one is refused as before. Record one by placing a third ad in Banken.
 
 **Not established:** whether the create-first attempt that stopped at payment leaves an unpaid order or draft
 that itself holds a slot, and how quickly the freed slot is visible to the next create.

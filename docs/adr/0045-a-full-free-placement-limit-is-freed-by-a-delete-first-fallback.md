@@ -35,6 +35,13 @@ Marktplaats telling us the slot is full, and it placed nothing. We keep no model
 limit or what the number is: the rules are unobserved and Marktplaats can change them without notice. Every
 other repost keeps ADR-0041's promise that no failure leaves a seller with fewer ads.
 
+**And only on a full cap's own payment page, never on any payment page.** An ad that costs money to place in
+any case — a paid category, a paid placement — also stops at `/payments/`. Delete-first frees nothing for that
+ad: the re-create meets the same page and the seller's ad, perhaps one they paid for, is offline. So the trigger
+is a check on the chain that recognises the cap's signature, and **until that signature is recorded live it
+recognises nothing**: every payment page is refused exactly as under ADR-0041. Banken (sofas) is a capped
+category to record it in.
+
 ### The Durable snapshot is written again, by this path only
 
 Between the delete and a Confirmed create the original is gone, so it can't serve as its own backup. Before
@@ -75,6 +82,10 @@ one. A fallback that succeeds looks like any other repost. Only a parked record 
 
 - **Delete-first everywhere again.** It would bring back ADR-0003's gap for every seller to fix a problem only
   sellers in limited categories have.
+- **Falling back on any payment page.** Simpler, and it takes an ad that costs money to place offline for
+  nothing — the outcome both this ADR and ADR-0041 exist to prevent.
+- **Reading the capture's `packageFreeActive` or fee fields** as the sign of a free original. Their meaning has
+  never been observed; `packageFreeActive` has only ever been seen `true`.
 - **Predicting the limit** from category and live-ad counts. It saves one wasted create, at the cost of
   modelling rules nobody has observed and that can change without notice. ADR-0041 already rejected the
   `packageFreeActive` pre-check for the same reason.
@@ -107,6 +118,9 @@ one. A fallback that succeeds looks like any other repost. Only a parked record 
   the original is still live.
 
 ## Revisit if
+
+- **The cap's chain is recorded.** That fills in the check and switches the fallback on; until then this ADR
+  ships as code that never runs.
 
 - **A delete stops freeing the slot at once**, or the limit turns out to count placements over a period. Then
   the fallback takes ads offline that it cannot put back for free, and must stop.

@@ -424,18 +424,33 @@ describe("createAd's answer — a Confirmed create (ADR-0041)", () => {
   });
 
   /**
-   * **Strict until recorded** (ADR-0045). An ad that costs money in any case also
-   * stops under `/payments/`, and reading that as a full cap deletes the ad for
-   * nothing. No chain is a full cap until the cap's own one has been captured live.
+   * **A full Free-placement limit is a `400`, not a payment page** (observed
+   * 2026-12-03 in Banken, ADR-0045). The form no longer offers the FREE bundle a
+   * repost sends, so Marktplaats answers with the form again; its `category`
+   * block, as served, says why. Only that positive signature is a full cap.
    */
-  it.each([
-    "https://www.marktplaats.nl/payments/orderOverview/index.html?previousAction=paidAdPlacement&orderId=1",
-    "https://www.marktplaats.nl/payments/orderOverview/index.html?previousAction=freeAdPlacement&orderId=1",
-  ])("reads no payment page as a full free-placement limit yet: %s", async (finalUrl) => {
-    http = createEndingOn(finalUrl);
+  const formAgain = (category: string) =>
+    `<!DOCTYPE html><html><body><script>window.__CONFIG__={"reactData":{"category":${category},"experiments":{}}}</script></body></html>`;
+  const AT_THE_CAP =
+    '{"l1Id":"504","l2Id":"505","bucketId":"133","errors":{"fallbackerror":"Sorry, er is iets fout gegaan. Probeer het nog een keer."},"warnings":[],"isEditMode":false,"l1Name":"Huis en Inrichting","l2Name":"Bankstellen","bucketName":"Banken en Stoelen","backlink":"\\u002Fplaats?l1=504&l2=505&bucket=133","isFreemium":true,"isPaidAd":true,"isNewPaidAd":true,"isDealerDashboard":false,"categoryName":"Bankstellen","liveListingsForUser":2,"maxFreeLiveListingsForCategory":2,"isFreemiumAdmarkt":false,"adMarktLink":"https:\\u002F\\u002Fadmarkt.marktplaats.nl","isRegularPaidUser":false,"categoryNotices":[],"categoryFullName":"Banken | Bankstellen"}';
+  const answeredWith = (page: string) =>
+    stubFetch([CSRF_PAGE, CREATE_AD_PAGE, UPLOAD, { ...CREATE, reply: { status: 400, text: page } }]);
+
+  it("is a full free-placement limit when the form comes back saying the free slots are used", async () => {
+    http = answeredWith(formAgain(AT_THE_CAP));
     const failure = await api.createAd(goldenAd(), []).catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(errors.CreateNotConfirmedError);
-    expect((failure as InstanceType<Errors["CreateNotConfirmedError"]>).freePlacementLimitFull).toBe(false);
+    expect(failure).toBeInstanceOf(errors.FreePlacementLimitFullError);
+  });
+
+  it.each([
+    ["a free slot is still left", AT_THE_CAP.replace('"liveListingsForUser":2', '"liveListingsForUser":1')],
+    ["the category is not a free one with a cap", AT_THE_CAP.replace('"isFreemium":true', '"isFreemium":false')],
+    ["the page says nothing about the cap", '{"l1Id":"504","errors":{}}'],
+  ])("is any other refusal when %s", async (_why, category) => {
+    http = answeredWith(formAgain(category));
+    const failure = await api.createAd(goldenAd(), []).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(errors.ApiRequestError);
+    expect(failure).not.toBeInstanceOf(errors.FreePlacementLimitFullError);
   });
 
   it("is refused on a seller view that does not say the placement succeeded", async () => {

@@ -58,24 +58,31 @@ export class CreateNotConfirmedError extends Error {
     this.name = "CreateNotConfirmedError";
   }
 
-  /**
-   * The chain stopped on a full **Free-placement limit**'s own payment page — the
-   * slot is what costs money, not the ad, so deleting the original frees it
-   * (ADR-0045). **Recognises nothing yet**: the cap's chain has not been recorded,
-   * and an ad that costs money in any case also stops under `/payments/`, where a
-   * delete would take the ad offline for nothing. Record it in Banken, then match
-   * it here.
-   */
-  get freePlacementLimitFull(): boolean {
-    return false;
-  }
-
   get paymentRequired(): boolean {
     try {
       return new URL(this.endedOn, "https://www.marktplaats.nl").pathname.startsWith("/payments/");
     } catch {
       return false;
     }
+  }
+}
+
+/**
+ * The create was refused because the seller's **Free-placement limit** in this
+ * category is full (ADR-0045): the free slots are used, and the form no longer
+ * offers the FREE bundle a repost sends. Nothing was placed. Deleting a live ad
+ * in the category frees a slot at once, which is what the Delete-first fallback
+ * does. Marktplaats says so itself — a `400` whose form page carries
+ * `isFreemium` and `liveListingsForUser >= maxFreeLiveListingsForCategory`
+ * (observed 2026-12-03 in Banken).
+ */
+export class FreePlacementLimitFullError extends Error {
+  constructor(
+    public readonly liveListings: number,
+    public readonly maxFree: number,
+  ) {
+    super(`The free-placement limit is full: ${liveListings} of ${maxFree} free ads are live in this category`);
+    this.name = "FreePlacementLimitFullError";
   }
 }
 

@@ -8,7 +8,8 @@ import {
   CreateNotConfirmedError,
   SpikePendingError,
   type MarktplaatsClient,
-  DraftUnusableError, NotAuthenticatedError
+  DraftUnusableError, NotAuthenticatedError,
+  FreePlacementLimitFullError,
 } from "./marktplaats-client";
 import type { RelistPacing } from "./relist-pace";
 import type { SnapshotStore } from "./snapshot-store";
@@ -227,7 +228,7 @@ export class RelistOrchestrator {
     try {
       newId = await this.client.createAd(captured.draft, captured.photos);
     } catch (error) {
-      if (error instanceof CreateNotConfirmedError && error.freePlacementLimitFull) {
+      if (error instanceof FreePlacementLimitFullError) {
         return this.freeTheSlot(record, captured);
       }
       return this.createNotConfirmed(record, error);
@@ -699,14 +700,15 @@ export class RelistOrchestrator {
     try {
       newId = await this.client.createAd(snapshot.draft, snapshot.photos);
     } catch (error) {
-      if (!(error instanceof CreateNotConfirmedError)) {
+      if (!(error instanceof CreateNotConfirmedError || error instanceof FreePlacementLimitFullError)) {
         const found = await this.lookForCreated(attempt);
         if (found.state === "landed") return this.legacyFinish(attempt, found.id);
       }
       try {
-        // A payment chain is an answer, not a lost reply: it placed nothing, so the
-        // next attempt has nothing to look for and no window to wait out.
-        const answered = error instanceof CreateNotConfirmedError && error.paymentRequired;
+        // A full cap or a payment chain is an answer, not a lost reply: it placed
+        // nothing, so the next attempt has nothing to look for and no window to wait out.
+        const answered = error instanceof FreePlacementLimitFullError
+          || (error instanceof CreateNotConfirmedError && error.paymentRequired);
         await this.store.save({
           ...attempt,
           ...(answered ? { idsBeforeCreate: undefined, createSentAt: undefined } : {}),
@@ -756,6 +758,8 @@ function isGone(error: unknown): boolean {
  */
 function sendingAgainCannotFix(error: unknown): boolean {
   if (error instanceof SpikePendingError || error instanceof DraftUnusableError) return true;
+  // The cap stays full until the seller frees a slot or Marktplaats catches up (ADR-0045).
+  if (error instanceof FreePlacementLimitFullError) return true;
   // A chain that stopped at payment stops there every time (ADR-0041).
   if (error instanceof CreateNotConfirmedError) return error.paymentRequired;
   if (!(error instanceof ApiRequestError)) return false;

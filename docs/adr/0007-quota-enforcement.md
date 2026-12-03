@@ -75,5 +75,29 @@ grant from `/api/me` rather than on the reason code.
 [T32](https://github.com/Shei254/marketplaats-extension/issues/41) is the work, and `../backlog.md` carries
 the reasoning in full.
 
+## Refinement (2026-12-03): two known ways past the quota, accepted
+An audit asked whether login or an active plan can be bypassed with the **unmodified** extension, or by the API
+handing out or giving back a unit it should not. Neither gate can: every route but the Stripe webhook and
+`GET /api/plans` needs a token, `PAST_DUE`/`UNPAID`/`INCOMPLETE` are refused, grants live 45 s and are
+single-use, and `currentFor`'s row lock keeps two clicks from spending one last unit. Every resume and the
+Delete-first fallback ride the original grant. Two ways past the **quota** were found, and both are accepted as
+the determined bypass this ADR already concedes. Neither gets past login or the plan check, and the pacing
+rails still hold (they count refunded reservations too).
+
+**1. A report that never arrives is a free repost.** Authorize, then block the API host before the repost
+ends: Marktplaats is still reachable, so the create and delete land; `/complete` fails and is swallowed by
+design; nothing retries it; and **Reconciliation** refunds the unit after the grace window. Repeated, a
+user with one unit left reposts without limit. Closing it means settling on silence instead of refunding,
+which reverses #24's trade-off (an honest user whose browser closed mid-repost loses the unit) unless the
+extension also gains a durable report outbox. Not worth that machinery against a user who must deliberately
+interfere with their own traffic and could repost by hand anyway. **Signal:** Reconciliation's
+"Gave back N quota unit(s)" log line. A rate that climbs out of proportion to reposts is this being used.
+
+**2. A new account is a new free grant.** Registration is open and does not verify email, so every throwaway
+address gets the free tier's grant. This is the identity-side face of the 2026-08-13 finding: quota is
+per-User because no Marktplaats account can be verified, and a User costs nothing to make. Turning on
+`verifyEmail` was considered and declined for now. It only raises the bar to a throwaway mailbox, and it
+adds a step for every honest signup.
+
 ## Revisit if
 Bypass/abuse becomes materially common → increase friction (e.g., server-signed action nonces bound to identity), never full hard enforcement without reversing ADR-0001.

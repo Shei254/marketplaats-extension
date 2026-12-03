@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WireRelistOutcome } from "../background/messages";
 import type { PendingRepost } from "../domain/types";
-import { AD_UNCHANGED, UNCONFIRMED, refusalNote } from "../popup/relisting";
+import { adUnchangedText, unconfirmedText, refusalNote } from "../popup/relisting";
 import { findSlots } from "./anchors";
 import { PageButtonsOnPage } from "./page";
-import { NEEDS_YOU, PUTTING_BACK, SETTLED_UNSEEN, type PagePort } from "./PageButtons";
+import { needsYouText, puttingBackText, settledUnseenText, type PagePort } from "./PageButtons";
 import { rowHtml } from "./testing/row";
 
 /**
@@ -234,7 +234,7 @@ describe("when a repost fails after the delete", () => {
     await press(button(0));
 
     expect(button(0).textContent).toBe("Wordt teruggezet");
-    expect(card()?.textContent).toContain(PUTTING_BACK);
+    expect(card()?.textContent).toContain(puttingBackText());
     expect(card()?.textContent).not.toContain("Niet terugzetten");
     expect(card()?.querySelector(".pb-action")?.textContent).toBe("Opnieuw");
   });
@@ -310,8 +310,8 @@ describe("a repost the extension is still checking", () => {
 
     expect(button(0).textContent).toBe("Herplaats");
     expect(button(0).disabled).toBe(false);
-    expect(card()?.textContent).toContain(SETTLED_UNSEEN);
-    expect(card()?.textContent).not.toContain(AD_UNCHANGED);
+    expect(card()?.textContent).toContain(settledUnseenText());
+    expect(card()?.textContent).not.toContain(adUnchangedText());
     expect(toast()).toBeNull();
   });
 
@@ -337,8 +337,8 @@ describe("a repost the extension is still checking", () => {
     await now();
 
     expect(button(0).textContent).toBe("Opnieuw");
-    expect(card()?.textContent).toContain(NEEDS_YOU);
-    expect(card()?.textContent).not.toContain(UNCONFIRMED);
+    expect(card()?.textContent).toContain(needsYouText());
+    expect(card()?.textContent).not.toContain(unconfirmedText());
 
     await press(card()!.querySelector<HTMLElement>(".pb-action")!);
 
@@ -354,7 +354,7 @@ describe("a repost the extension is still checking", () => {
     await now();
 
     expect(button(0).textContent).toBe("Herplaats");
-    expect(card()?.textContent).toContain(SETTLED_UNSEEN);
+    expect(card()?.textContent).toContain(settledUnseenText());
     expect(toast()).toBeNull();
   });
 
